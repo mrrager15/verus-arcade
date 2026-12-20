@@ -21,7 +21,7 @@ Stack: SvelteKit (adapter-node) + Express + SQLite (`node:sqlite`) + verusd JSON
 | `shared/games/<game>/<versie>/` | `rules.mjs`, `generator.mjs`, `answers.mjs`, `vectors.json`; register in `shared/games/index.mjs` |
 | `scripts/operator/` | Operator-commando's (rondes, nachtcyclus, attestaties, manifesten, publicaties), elk met een ACK |
 | `scripts/integration/` | Tests tegen een echte VRSCTEST-daemon |
-| `scripts/agent/` | Hulpscripts voor Claude: RPC-relay (+ `relay-policy.mjs`), `http-check`, `net-check`, `replay-check`; onafhankelijke controles via de publieke RPC: `round-check`, `profile-check`, `bundle-check`, `round-replay-check`; automatische testspeler: `test-player`, `test-wallet`, `e2e-local` |
+| `scripts/agent/` | Hulpscripts voor Claude: RPC-relay (+ `relay-policy.mjs`), `http-check`, `net-check`, `replay-check`; onafhankelijke controles via de publieke RPC: `round-check`, `profile-check`, `bundle-check`, `round-replay-check`; automatische testspeler: `test-player`, `test-wallet`, `e2e-local`, `e2e-live` |
 | `scripts/storage-poc/` | Experimenten met Verus-opslag |
 | `vendor/verus-connect/` | Gevendorde login-bibliotheek. **Niet wijzigen**; uitbreiden met een router ervoor |
 | `docs/` | `OPERATOR_RUNBOOK.md`, `SDK.md`, `INDEPENDENT_VERIFIER.md`, `TECHNICAL_FOUNDATION.md`, ADR's in `docs/adr/` |
@@ -79,6 +79,8 @@ Code in `shared/` draait ook in de browser: geen `Buffer`, geen `node:`-imports,
 - `scripts/integration/` en operator-commando's alleen bewust draaien, op VRSCTEST, met hun ACK.
 - Raakt een wijziging login, tekenen, publiceren, attestaties of de API: draai ook `node scripts/agent/e2e-local.mjs`
   (±2 s; eigen server op poort 8110, tijdelijke database, testspeler `arcade-storage-poc@`, niets uitgezonden).
+- Raakt ze het publiceren of teruglezen op de chain: `scripts/agent/e2e-live.mjs` (ACK `RUN_VRSCTEST_LIVE_REHEARSAL`), een
+  echte testronde op de test-ID, met onafhankelijke controle. Kost ±0,02 VRSCTEST van de test-ID en ±20–40 minuten.
 - Wallet-tests met Verus Mobile zelf doet een mens, en alleen als de proef hierboven het niet kan bewijzen:
   een nieuwe Mobile-versie, de QR op het scherm, de weg telefoon → pc. Beschrijf precies wat die moet doen.
 

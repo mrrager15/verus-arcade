@@ -151,3 +151,31 @@ test('testspeler: volgt bij Word Grid alleen de feedback', () => {
   const missed = evaluateGuess(ANSWERS[0], ANSWERS.find((word) => word !== ANSWERS[0]));
   assert.equal(nextWord([{ guess: ANSWERS[0], pattern: solved }, { guess: ANSWERS[0], pattern: missed }]), null, 'tegenstrijdige feedback');
 });
+
+test('testwallet met broadcast: betaalt alleen de fee uit de eigen ID, anders wordt er niets uitgezonden', async () => {
+  const server = arcade();
+  const keyId = P.getDataKey('Arcade.VRSCTEST.::arcade.player.result.x').id;
+  const built = await server.createPlayerResultRequest({
+    playerId: PLAYER, playerName: 'arcade-storage-poc', playerParent: TESTNET_SYSTEM_ID, keyFqn: 'Arcade.VRSCTEST.::arcade.player.result.x',
+    keyId, recordJson: '{"schema":"x"}', callbackUrl: 'http://127.0.0.1:8110/r', requestIdHex: REQUEST_ID, responseMode: 'redirect',
+  });
+  const [base, coin, txid] = ['a', 'b', '9'].map((c) => c.repeat(64));
+  const send = async ({ change = 99_500_000, to = PLAYER, spend = coin } = {}) => {
+    const sent = [];
+    const { wallet: phone, calls } = wallet({
+      getidentity: () => ({ txid: base, vout: 0 }),
+      getaddressutxos: () => [{ txid: base, outputIndex: 0, satoshis: 0 }, { txid: coin, outputIndex: 1, satoshis: 100_000_000 }],
+      decoderawtransaction: () => ({
+        txid, vin: [{ txid: base, vout: 0 }, { txid: spend, vout: 1 }],
+        vout: [{ valueSat: 0, scriptPubKey: {} }, { valueSat: change, scriptPubKey: { addresses: [to] } }],
+      }),
+    }, { broadcast: async (raw) => { sent.push(raw); return txid; } });
+    const outcome = await phone.approve(built.walletUri).then((approved) => approved.broadcast, (error) => error.code);
+    return { outcome, sent: sent.length, params: calls.find((call) => call.method === 'updateidentity').params.slice(1) };
+  };
+  assert.deepEqual(await send(), { outcome: true, sent: 1, params: [true, false, 0.005, PLAYER] });
+  for (const bad of [{ change: 98_000_000 }, { change: 100_000_000 }, { to: ARCADE }, { spend: 'c'.repeat(64) }]) {
+    const { outcome, sent } = await send(bad);
+    assert.deepEqual([outcome, sent], ['UNSAFE_UPDATE', 0], JSON.stringify(bad));
+  }
+});

@@ -9,7 +9,9 @@
  * Tekenen doet de daemon (`signdata` over de hash van het antwoord); dit proces ziet
  * nooit een sleutel. De wallet zendt zelf NIETS uit: bij een IdentityUpdateRequest
  * laat hij de daemon de transactie alleen bouwen en tekenen (`updateidentity` met
- * `returntx`). Uitzenden kan alleen via een meegegeven `broadcast`.
+ * `returntx`). Uitzenden kan alleen via een meegegeven `broadcast` (e2e-live.mjs); dan
+ * betaalt de test-ID de fee uit haar eigen saldo, en controleert de wallet vooraf dat de
+ * transactie niets anders doet en hoogstens MAX_FEE_SATS kost.
  *
  * Zoals een echte wallet weigert hij een verzoek dat niet van de verwachte dienst
  * komt, niet voor testnet is, of meer wil wijzigen dan inhoud van de eigen ID.
@@ -23,9 +25,13 @@ import {
 const sha256 = (data) => createHash('sha256').update(data).digest();
 const HASH_SHA256 = 5;
 const CONTAINS_NAME_AND_PARENT_ONLY = 3;
+const COIN = 100_000_000;
+/** Fee per update, zoals Verus Mobile ze betaalt (±0,0049), en de harde bovengrens. */
+export const FEE_SATS = 500_000;
+export const MAX_FEE_SATS = 1_000_000;
 
 /** Alles wat deze wallet van de daemon mag vragen; nooit iets dat uitzendt. */
-const RPC_ALLOWED = new Set(['getinfo', 'getidentity', 'signdata', 'verifysignature', 'updateidentity', 'decoderawtransaction']);
+const RPC_ALLOWED = new Set(['getinfo', 'getidentity', 'signdata', 'verifysignature', 'updateidentity', 'decoderawtransaction', 'getaddressutxos']);
 
 export class TestWalletError extends Error {
   /** @param {string} code @param {string} message */
@@ -171,11 +177,16 @@ export class TestWallet {
     const { blocks } = await this.#call('getinfo', []);
     refuse(!detail.expiryHeight || blocks <= detail.expiryHeight.toNumber(), 'REQUEST_EXPIRED', 'The request has expired');
 
-    const raw = await this.#call('updateidentity', [{ name: json.name, parent: json.parent, contentmultimap: json.contentmultimap }, true]);
+    const update = { name: json.name, parent: json.parent, contentmultimap: json.contentmultimap };
+    // Alleen bouwen: geen fee nodig. Echt uitzenden: fee en wisselgeld van en naar de eigen ID.
+    const raw = await this.#call('updateidentity', this.broadcast ? [update, true, false, FEE_SATS / COIN, this.identityId] : [update, true]);
     refuse(typeof raw === 'string' && /^(?:[0-9a-f]{2})+$/i.test(raw), 'UPDATE_FAILED', 'The daemon did not return a transaction');
     const transaction = await this.#call('decoderawtransaction', [raw]);
     const txid = transaction.txid;
-    if (this.broadcast) refuse(await this.broadcast(raw) === txid, 'UPDATE_FAILED', 'The transaction was not accepted');
+    if (this.broadcast) {
+      await this.#checkSpending(transaction);
+      refuse(await this.broadcast(raw) === txid, 'UPDATE_FAILED', 'The transaction was not accepted');
+    }
     const response = new P.IdentityUpdateResponseDetails({ requestID: detail.requestID });
     response.setTxidFromString(txid);
     if (!response.containsTxid()) response.toggleContainsTxid();
@@ -183,6 +194,28 @@ export class TestWallet {
       details: new P.IdentityUpdateResponseOrdinalVDXFObject({ data: response }),
       txid, transaction, broadcast: Boolean(this.broadcast),
     };
+  }
+
+  /** Alleen de eigen ID bijwerken en de fee betalen: geen andere munten, geen andere ontvanger. */
+  async #checkSpending(transaction) {
+    const current = await this.#call('getidentity', [this.identityId]);
+    const unspent = await this.#call('getaddressutxos', [{ addresses: [this.identityId] }]);
+    const coins = new Map(unspent.map((u) => [`${u.txid}:${u.outputIndex}`, u.satoshis]));
+    let paid = 0;
+    for (const input of transaction.vin) {
+      if (input.txid === current.txid && input.vout === current.vout) continue;
+      const sats = coins.get(`${input.txid}:${input.vout}`);
+      refuse(sats !== undefined, 'UNSAFE_UPDATE', 'The update would spend coins of another address');
+      paid += sats;
+    }
+    for (const output of transaction.vout) {
+      const sats = output.valueSat ?? Math.round(output.value * COIN);
+      if (sats === 0) continue;
+      const addresses = new Set(output.scriptPubKey?.addresses ?? []);
+      refuse(addresses.size === 1 && addresses.has(this.identityId), 'UNSAFE_UPDATE', 'The update would pay another address');
+      paid -= sats;
+    }
+    refuse(paid > 0 && paid <= MAX_FEE_SATS, 'UNSAFE_UPDATE', `The update would cost ${paid / COIN}`);
   }
 
   /**

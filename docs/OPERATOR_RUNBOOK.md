@@ -362,6 +362,23 @@ reveal matches the commitment). `incomplete` is normal until the reveal is
 confirmed; `unavailable` means the RPC could not be read and proves nothing. See
 [`INDEPENDENT_VERIFIER.md`](./INDEPENDENT_VERIFIER.md).
 
+## Network fee (Verus 1.3)
+
+Since Verus 1.3 every node rejects an identity update without a fee
+(`66: insufficient fee`). The gateway pays it from the coins on the operator identity's
+own i-address, never from other addresses in the wallet; change goes back to that
+address. The fee is 0.0001 VRSCTEST per started 128 bytes of identity content plus a
+margin of 0.0002 (about 0.003 for `Arcade@`), with a hard limit of 0.01 per update.
+
+- `FEE_FUNDS_INSUFFICIENT`: the operator identity holds too little. Nothing was signed;
+  send VRSCTEST to its i-address and repeat the step.
+- `FEE_LIMIT_EXCEEDED`: the identity content became too large for the limit. Nothing was
+  signed.
+- `UNEXPECTED_TRANSACTION`: the signed transaction would do something other than update
+  the identity and pay exactly this fee. It is not stored and cannot be submitted.
+
+The test operator `arcade-storage-poc@` needs its own coins for test rounds.
+
 ## Recovery
 
 - Preparation is journaled and can be inspected before submission.

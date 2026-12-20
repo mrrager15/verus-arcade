@@ -51,7 +51,9 @@ function run(script, scriptArgs, ack) {
     child.on('close', (code) => {
       let json = null;
       try { json = JSON.parse(out.slice(out.indexOf('{'))); } catch { /* geen JSON */ }
-      const error = code === 0 ? null : (json?.message ?? err.split('\n').find((l) => /Error/.test(l)) ?? `exit ${code}`);
+      // De melding zelf ("VerusRpcError: …"), niet de broncoderegel die Node erboven afdrukt.
+      const lines = err.split('\n').map((l) => l.trim());
+      const error = code === 0 ? null : (json?.message ?? lines.find((l) => /^\w*Error(?: \[\w+\])?: /.test(l)) ?? lines.find((l) => /Error/.test(l)) ?? `exit ${code}`);
       resolve({ code, json, error });
     });
   });

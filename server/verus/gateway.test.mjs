@@ -4,7 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { migrate } from '../db/migrate.mjs';
 import { ArcadeRepository } from '../db/repository.mjs';
-import { EXPIRY_MARGIN_BLOCKS, VerusGateway } from './gateway.mjs';
+import {
+  EXPIRY_MARGIN_BLOCKS, MAX_IDENTITY_UPDATE_FEE_SATS, VerusGateway, identityUpdateFeeSats,
+} from './gateway.mjs';
 
 const IDENTITY = 'i9ARtCeKDBH84LvevYPoMxtZNxfts3c5SN';
 const IDENTITY_NAME = 'arcade-storage-poc@';
@@ -12,6 +14,25 @@ const EXISTING_KEY = 'iFW67nkXn2L9jikSJezK2jRrP3obtBCvM7';
 const NEW_KEY = 'iBd1Kqg2cqUeJbSkhgmqkYR2HMdg3U3BT7';
 const RAW_TRANSACTION = '00aa11bb';
 const TXID = 'a'.repeat(64);
+const COIN_TXID = 'f'.repeat(64);
+const COIN_SATS = 2_000_000_000;
+const FEE_SATS = 30_000; // 1 eenheid inhoud + 2 marge
+
+/** Een nette getekende update: ID-uitvoer en één munt van de ID erin, wisselgeld terug naar de ID. */
+function signedUpdate({ txid = TXID, baseTxid = 'b'.repeat(64), feeSats = FEE_SATS, changeTo = IDENTITY, coin = COIN_TXID } = {}) {
+  return {
+    txid,
+    vin: [{ txid: baseTxid, vout: 0 }, { txid: coin, vout: 1 }],
+    vout: [
+      { value: 0, valueSat: 0, scriptPubKey: { addresses: [IDENTITY, IDENTITY, IDENTITY] } },
+      { value: (COIN_SATS - feeSats) / 1e8, valueSat: COIN_SATS - feeSats, scriptPubKey: { addresses: [changeTo] } },
+    ],
+  };
+}
+const unspentCoins = [
+  { txid: 'b'.repeat(64), outputIndex: 0, isspendable: 0, satoshis: 0 },
+  { txid: COIN_TXID, outputIndex: 1, isspendable: 1, satoshis: COIN_SATS },
+];
 
 function setup(handler) {
   const database = new DatabaseSync(':memory:');
@@ -48,7 +69,8 @@ function defaultHandler(method) {
     };
   }
   if (method === 'updateidentity') return RAW_TRANSACTION;
-  if (method === 'decoderawtransaction') return { txid: TXID };
+  if (method === 'decoderawtransaction') return signedUpdate();
+  if (method === 'getaddressutxos') return unspentCoins;
   throw new Error(`Unexpected RPC ${method}`);
 }
 
@@ -95,7 +117,7 @@ test('prepare merges existing identity content and journals signed transaction',
     [EXISTING_KEY]: ['aa'],
     [NEW_KEY]: ['bb'],
   });
-  assert.equal(updateCall.params[1], true);
+  assert.deepEqual(updateCall.params.slice(1), [true, false, FEE_SATS / 1e8, IDENTITY], 'alleen tekenen; fee uit de ID zelf');
 
   const retry = await context.gateway.prepareIdentityUpdate({
     journalId: 'journal-2',
@@ -115,7 +137,7 @@ test('prepare merges existing identity content and journals signed transaction',
 test('submission timeout becomes uncertain and later reconciles confirmed', async () => {
   let transactionVisible = false;
   const context = setup((method) => {
-    if (['getinfo', 'getidentity', 'updateidentity', 'decoderawtransaction'].includes(method)) {
+    if (['getinfo', 'getidentity', 'updateidentity', 'decoderawtransaction', 'getaddressutxos'].includes(method)) {
       return defaultHandler(method);
     }
     if (method === 'sendrawtransaction') {
@@ -177,13 +199,9 @@ function expirySetup({ decoded = {} } = {}) {
     if (method === 'getinfo') return { testnet: true, blocks: chain.tip };
     if (method === 'getidentity') return { ...defaultHandler(method), txid: chain.identityTxid };
     if (method === 'updateidentity') { chain.signed += 1; return chain.signed === 1 ? RAW_TRANSACTION : '00cc22dd'; }
+    if (method === 'getaddressutxos') return unspentCoins;
     if (method === 'decoderawtransaction') {
-      return {
-        txid: chain.signed === 1 ? TXID : 'c'.repeat(64),
-        expiryheight: EXPIRY,
-        vin: [{ txid: BASE_TXID, vout: 0 }],
-        ...decoded,
-      };
+      return { ...signedUpdate({ txid: chain.signed === 1 ? TXID : 'c'.repeat(64) }), expiryheight: EXPIRY, ...decoded };
     }
     if (method === 'sendrawtransaction') {
       if (chain.sendError) throw chain.sendError;
@@ -282,4 +300,58 @@ test('vervallen: getekend maar te laat uitgezonden wordt ook opzij gezet; een an
   assert.equal(late.expired.txid, TXID);
   assert.equal(repository.getChainOperation('operation-1'), null);
   database.close();
+});
+
+// ---------- netwerkfee (Verus 1.3, 20 dec 2026) ----------
+
+test('fee: 0,0001 per begonnen 128 bytes inhoud, plus marge, zoals de daemon rekent', () => {
+  const identity = { primaryaddresses: ['R1'], contentmap: {} };
+  const content = (bytes) => ({ [NEW_KEY]: ['aa'.repeat(bytes)] });
+  // 1 (aantal keys) + 20 (key) + 1 (aantal waarden) + 1 (lengte) = 23 bytes om de waarde heen.
+  assert.equal(identityUpdateFeeSats(identity, content(105)), 30_000);
+  assert.equal(identityUpdateFeeSats(identity, content(106)), 40_000);
+  assert.equal(identityUpdateFeeSats({ primaryaddresses: ['R1', 'R2'], contentmap: { i1: '00' } }, content(105)), 50_000);
+  // `Arcade@` op 20 dec 2026: acht keys, 3211 bytes op de chain → minimum 0,0026, wij 0,0028.
+  const arcade = Object.fromEntries([309, 107, 511, 340, 734, 120, 722, 182].map((bytes, i) => [`key${i}`, ['aa'.repeat(bytes)]]));
+  assert.equal(identityUpdateFeeSats(identity, arcade), 280_000);
+});
+
+test('fee: boven de grens of zonder saldo op de ID wordt er niets getekend en niets in het journaal gezet', async () => {
+  const prepare = (context, bytes = 1) => context.gateway.prepareIdentityUpdate({
+    journalId: 'journal-1', operationType: 'round-results', operationKey: 'operation-1', changes: { [NEW_KEY]: ['bb'.repeat(bytes)] }, now: 1_000,
+  });
+  const large = setup(defaultHandler);
+  assert.equal(MAX_IDENTITY_UPDATE_FEE_SATS, 1_000_000);
+  await assert.rejects(() => prepare(large, 13_000), (error) => error.code === 'FEE_LIMIT_EXCEEDED');
+  const poor = setup((method) => (method === 'getaddressutxos'
+    ? [{ txid: COIN_TXID, outputIndex: 1, isspendable: 1, satoshis: FEE_SATS - 1 }, { txid: COIN_TXID, outputIndex: 2, isspendable: 0, satoshis: COIN_SATS }]
+    : defaultHandler(method)));
+  await assert.rejects(() => prepare(poor), (error) => error.code === 'FEE_FUNDS_INSUFFICIENT');
+  for (const context of [large, poor]) {
+    assert.equal(context.repository.getChainOperation('operation-1'), null);
+    assert.equal(context.calls.some((call) => call.method === 'updateidentity'), false);
+    context.database.close();
+  }
+});
+
+test('fee: een getekende transactie die iets anders doet dan de ID bijwerken en de fee betalen, wordt geweigerd', async () => {
+  const cases = [
+    [{ feeSats: FEE_SATS + 1 }, /its fee is/],
+    [{ feeSats: 0 }, /its fee is/],
+    [{ changeTo: 'RDj4ePxriVANbxdyBapJUjf23LkBYsVxa7' }, /pays another address/],
+    [{ coin: 'e'.repeat(64) }, /not on the operator identity/],
+  ];
+  for (const [transaction, reason] of cases) {
+    const context = setup((method) => (method === 'decoderawtransaction' ? signedUpdate(transaction) : defaultHandler(method)));
+    await assert.rejects(
+      () => context.gateway.prepareIdentityUpdate({
+        journalId: 'journal-1', operationType: 'round-results', operationKey: 'operation-1', changes: { [NEW_KEY]: ['bb'] }, now: 1_000,
+      }),
+      (error) => error.code === 'UNEXPECTED_TRANSACTION' && reason.test(error.message),
+    );
+    const entry = context.repository.getChainOperation('operation-1');
+    assert.equal(entry.state, 'failed');
+    assert.equal(entry.raw_transaction, null, 'nooit bewaard, dus nooit uit te zenden');
+    context.database.close();
+  }
 });

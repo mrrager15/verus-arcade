@@ -17,6 +17,40 @@ export class VerusGatewayError extends Error {
  */
 export const EXPIRY_MARGIN_BLOCKS = 3;
 
+/**
+ * Netwerkfee van een identity-update. Sinds Verus 1.3 weigert elke node een update
+ * zonder fee (`66: insufficient fee`); het minimum is 0,0001 per begonnen 128 bytes
+ * contentmultimap, per contentmap-key en per extra hoofdadres
+ * (`GetMinRelayFeeByOutputs`, pbaas/reserves.cpp v1.3.0). De bovengrens staat hier
+ * vast: 0,01 VRSCTEST per update (akkoord van de eigenaar, 20 dec 2026).
+ */
+const COIN = 100_000_000;
+const FEE_UNIT_SATS = 10_000;
+const FEE_MARGIN_UNITS = 2;
+export const MAX_IDENTITY_UPDATE_FEE_SATS = 1_000_000;
+
+const compactSize = (n) => (n < 253 ? 1 : n < 65_536 ? 3 : 5);
+const toSats = (amount) => Math.round(Number(amount) * COIN);
+
+/** Fee in satoshi voor een update met deze (nieuwe) inhoud. */
+export function identityUpdateFeeSats(identity, contentmultimap) {
+  const entries = Object.values(contentmultimap);
+  let bytes = compactSize(entries.length);
+  for (const stored of entries) {
+    const values = Array.isArray(stored) ? stored : [stored];
+    bytes += 20 + compactSize(values.length);
+    for (const value of values) {
+      const size = typeof value === 'string' ? value.length / 2 : JSON.stringify(value).length;
+      bytes += compactSize(size) + size;
+    }
+  }
+  const units = Math.ceil(bytes / 128)
+    + Object.keys(identity.contentmap ?? {}).length
+    + Math.max((identity.primaryaddresses?.length ?? 1) - 1, 0)
+    + FEE_MARGIN_UNITS;
+  return units * FEE_UNIT_SATS;
+}
+
 const isUnknownTransaction = (error) => error?.code === -5 || error?.code === 'TX_NOT_FOUND';
 
 function sha256(value) {
@@ -117,6 +151,11 @@ export class VerusGateway {
       contentmultimap,
     };
     const payloadHash = sha256(JSON.stringify(intent));
+    // Fee en saldo nakijken vóór er iets in het journaal komt: te weinig saldo mag een
+    // operatie niet als mislukt achterlaten.
+    const funding = this.repository.getChainOperation(operationKey)
+      ? null
+      : await this.#planFee(current.identity, contentmultimap);
     const planned = this.repository.planChainOperation({
       id: journalId,
       operationType,
@@ -133,7 +172,10 @@ export class VerusGateway {
     try {
       const rawTransaction = await this.rpc.call('updateidentity', [
         { name: this.identityName, contentmultimap },
-        true,
+        true, // alleen tekenen, niet uitzenden
+        false,
+        funding.feeSats / COIN,
+        this.identityIAddress, // fee en wisselgeld: alleen het saldo van de operator-ID zelf
       ]);
       if (
         typeof rawTransaction !== 'string' ||
@@ -147,6 +189,7 @@ export class VerusGateway {
       const decoded = await this.rpc.call('decoderawtransaction', [
         rawTransaction,
       ]);
+      this.#assertFee({ decoded, current, funding });
       const entry = this.repository.transitionChainOperation({
         operationKey,
         expectedState: 'planned',
@@ -167,6 +210,58 @@ export class VerusGateway {
       });
       throw error;
     }
+  }
+
+  /** Fee voor deze inhoud, binnen de grens en gedekt door het saldo op de operator-ID zelf. */
+  async #planFee(identity, contentmultimap) {
+    const feeSats = identityUpdateFeeSats(identity, contentmultimap);
+    if (feeSats > MAX_IDENTITY_UPDATE_FEE_SATS) {
+      throw new VerusGatewayError(
+        'FEE_LIMIT_EXCEEDED',
+        `Identity update needs a fee of ${feeSats / COIN}, above the limit of ${MAX_IDENTITY_UPDATE_FEE_SATS / COIN}`,
+      );
+    }
+    const unspent = await this.rpc.call('getaddressutxos', [{ addresses: [this.identityIAddress] }]);
+    const coins = new Map(
+      (unspent ?? [])
+        .filter((utxo) => Number(utxo.isspendable) === 1 && utxo.satoshis > 0)
+        .map((utxo) => [`${utxo.txid}:${utxo.outputIndex}`, utxo.satoshis]),
+    );
+    const available = [...coins.values()].reduce((sum, sats) => sum + sats, 0);
+    if (available < feeSats) {
+      throw new VerusGatewayError(
+        'FEE_FUNDS_INSUFFICIENT',
+        `${this.identityName} holds ${available / COIN} on its i-address; the network fee is ${feeSats / COIN}`,
+      );
+    }
+    return { feeSats, coins };
+  }
+
+  /**
+   * De getekende transactie mag niets anders doen dan de ID bijwerken en de fee betalen:
+   * alleen de ID-uitvoer en munten van de ID erin, al het wisselgeld terug naar de ID.
+   */
+  #assertFee({ decoded, current, funding }) {
+    const reject = (reason) => {
+      throw new VerusGatewayError('UNEXPECTED_TRANSACTION', `Signed identity update rejected: ${reason}`);
+    };
+    let inputSats = 0;
+    for (const input of decoded?.vin ?? []) {
+      if (input.txid === current.txid && input.vout === current.vout) continue; // de ID zelf, waarde 0
+      const sats = funding.coins.get(`${input.txid}:${input.vout}`);
+      if (sats === undefined) reject('it spends a coin that is not on the operator identity');
+      inputSats += sats;
+    }
+    let outputSats = 0;
+    for (const output of decoded?.vout ?? []) {
+      const sats = output.valueSat ?? toSats(output.value);
+      if (sats === 0) continue;
+      const addresses = output.scriptPubKey?.addresses ?? [];
+      if (addresses.length !== 1 || addresses[0] !== this.identityIAddress) reject('it pays another address');
+      outputSats += sats;
+    }
+    const paid = inputSats - outputSats;
+    if (paid !== funding.feeSats) reject(`its fee is ${paid / COIN} instead of ${funding.feeSats / COIN}`);
   }
 
   /**

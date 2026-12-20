@@ -1,9 +1,8 @@
 /**
- * Dezelfde proef als e2e-local.mjs, maar ECHT op VRSCTEST: één testronde van Number
- * Target op de test-operator `arcade-storage-poc@`, gespeeld door de testspeler met
- * diezelfde ID, van commitment tot onafhankelijke controle via de publieke node.
+ * Dezelfde proef als e2e-local.mjs, maar ECHT op VRSCTEST: één testronde op de
+ * test-operator `arcade-storage-poc@`, gespeeld door de testspeler met diezelfde ID, van commitment tot onafhankelijke controle via de publieke node.
  *
- *   VERUS_OPERATOR_ACK=RUN_VRSCTEST_LIVE_REHEARSAL node scripts/agent/e2e-live.mjs [--minutes 10] [--port 8110]
+ *   VERUS_OPERATOR_ACK=RUN_VRSCTEST_LIVE_REHEARSAL node scripts/agent/e2e-live.mjs [--game number-target|word-grid] [--minutes 10] [--port 8110]
  *
  * Wat het kost: ±8 identity-updates van de test-ID, elk hoogstens 0,01 VRSCTEST,
  * alleen uit haar eigen saldo. Duur: de ronde plus het wachten op ±8 blokken.
@@ -24,6 +23,9 @@ const option = (name, fallback) => {
   if (!Number.isSafeInteger(value)) throw new Error(`${name} vraagt een geheel getal`);
   return value;
 };
+const gameFlag = process.argv.indexOf('--game');
+const GAME = gameFlag === -1 ? 'number-target' : process.argv[gameFlag + 1];
+if (!['number-target', 'word-grid'].includes(GAME)) throw new Error('--game: number-target of word-grid');
 const MINUTES = option('--minutes', 10);
 const PORT = option('--port', 8110);
 if (PORT === 8100) throw new Error('--port: 8100 is de gewone server');
@@ -102,18 +104,18 @@ try {
   const player = new TestPlayer({ origin: ORIGIN, wallet });
 
   // 1. Een echte testronde: commitment op de chain, dan open.
-  const created = await lifecycle('round-create', ['--game', 'number-target', '--test-minutes', String(MINUTES)]);
+  const created = await lifecycle('round-create', ['--game', GAME, '--test-minutes', String(MINUTES)]);
   roundId = created.round.roundId;
   say(`ronde ${roundId} gemaakt; commitment uitzenden`);
   await lifecycle('round-submit', [roundId]);
   await until('commitment', async () => (await lifecycle('round-open', [roundId])).roundStatus === 'open');
-  const round = await player.currentRound('number-target');
+  const round = await player.currentRound(GAME);
   expect(round?.roundId === roundId && round.availability === 'open', 'de ronde is niet speelbaar (commitment te laat bevestigd?)');
   say('commitment bevestigd, ronde open');
 
   // 2. Spelen, tekenen en verzegelen, zoals een speler met Verus Mobile.
   await player.login();
-  const played = await player.play('number-target', round);
+  const played = await player.play(GAME, round);
   expect(played.solved, 'niet opgelost');
   const signed = await player.sign(played.attemptId);
   expect(signed.after.status === 'signed', `tekenen: ${signed.delivered.error}`);

@@ -181,9 +181,9 @@ try {
       };
     } else {
       const hiddenDefinition = createDailyHiddenDefinition({ schedule: { ...schedule, recordId }, game });
-      // Fase 5: testrondes en de echte Daily van de games in SEALED_DAILY_GAMES (nu
-      // Number Target) publiceren commitment-schema 2, met het versleuteladres voor
-      // actie-bundels; de andere games (Word Grid) blijven schema 1.
+      // Fase 5: testrondes en de echte Daily van de games in SEALED_DAILY_GAMES
+      // publiceren commitment-schema 2, met het versleuteladres voor actie-bundels;
+      // een andere game blijft schema 1.
       const withEncryptionAddress = withEncryptionAddressFor({ game, testMode: mode.testMode });
       const prepared = await coordinator.prepare({ hiddenDefinition, withEncryptionAddress });
       outcome = { created: true, commitment: prepared.commitment };

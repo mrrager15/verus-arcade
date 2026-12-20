@@ -8,7 +8,7 @@ import { DailyService } from './daily-service.mjs';
 import { createDailyRouter } from './daily-router.mjs';
 import { migrate } from './db/migrate.mjs';
 import { ArcadeRepository } from './db/repository.mjs';
-import { PlayerPublicationService } from './player-publication-service.mjs';
+import { UPDATE_LOST_AFTER_BLOCKS, PlayerPublicationService } from './player-publication-service.mjs';
 import { createRoundAttestations } from './attestation-service.mjs';
 import { canonicalJson } from './canonical-json.mjs';
 import { parsePlayerResultRecord } from './verus/player-result.mjs';
@@ -450,5 +450,44 @@ test('waitForPrevious: de QR van een tweede verzoek waarschuwt zolang de eerste 
   ctx.time.now = 30_000;
   const ready = await ctx.service.getPublishRequest({ principal: PRINCIPAL, attemptId, kind: 'attestation' });
   assert.deepEqual([ready.publication.status, ready.publication.waitForPrevious], ['pending', false]);
+  ctx.database.close();
+});
+
+test('vervallen update van de speler: geeft na verloop van tijd ruimte voor een nieuw verzoek', async () => {
+  const ctx = setup();
+  const attemptId = completeAttempt(ctx.daily);
+  finalizeAndConfirm(ctx.repository);
+  const { publication: first } = await ctx.service.createPublishRequest({ principal: PRINCIPAL, attemptId });
+  await ctx.service.acceptResponse({ requestIdHex: first.requestId, body: Buffer.from([1]) });
+  // De daemon kent de transactie niet: verusd antwoordt dan met een fout, net als bij een storing.
+  ctx.verus.transactionStatus = async () => { throw new VerusRequestError('CHAIN_UNAVAILABLE', 'unknown'); };
+  const status = async () => { ctx.time.now += 60_000; return (await ctx.service.getPublishRequest({ principal: PRINCIPAL, attemptId })).publication.status; };
+
+  ctx.verus.state.tip = first.expiresHeight + UPDATE_LOST_AFTER_BLOCKS;
+  assert.equal(await status(), 'receipt', 'nog net niet zeker');
+  ctx.verus.state.tip += 1;
+  ctx.verus.state.chainDown = true;
+  assert.equal(await status(), 'receipt', 'chain niet leesbaar is geen bewijs');
+  ctx.verus.state.chainDown = false;
+  assert.equal(await status(), 'expired');
+  assert.equal(ctx.repository.getPlayerPublication(attemptId).receiptTxid, RECEIPT_TXID, 'de txid blijft staan');
+
+  const again = await ctx.service.createPublishRequest({ principal: PRINCIPAL, attemptId });
+  assert.equal(again.created, true);
+  assert.equal(again.publication.status, 'pending');
+  assert.notEqual(again.publication.requestId, first.requestId);
+  ctx.database.close();
+});
+
+test('vervallen update: een bevestigde transactie met een ander record blijft "mismatch"', async () => {
+  const ctx = setup();
+  const attemptId = completeAttempt(ctx.daily);
+  finalizeAndConfirm(ctx.repository);
+  const { publication } = await ctx.service.createPublishRequest({ principal: PRINCIPAL, attemptId });
+  await ctx.service.acceptResponse({ requestIdHex: publication.requestId, body: Buffer.from([1]) });
+  ctx.verus.state.tip = publication.expiresHeight + UPDATE_LOST_AFTER_BLOCKS + 1;
+  ctx.verus.state.receiptStatus = { confirmations: 5, height: 1_010 };
+  ctx.time.now += 60_000;
+  assert.equal((await ctx.service.getPublishRequest({ principal: PRINCIPAL, attemptId })).publication.status, 'mismatch');
   ctx.database.close();
 });

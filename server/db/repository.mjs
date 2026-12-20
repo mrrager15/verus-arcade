@@ -1171,6 +1171,17 @@ export class ArcadeRepository {
   }
 
   /**
+   * De wallet meldde een transactie, maar ze kwam nooit in een blok en kan dat ook niet
+   * meer. Dan mag er een nieuw verzoek komen; de txid blijft staan als spoor.
+   */
+  markPlayerPublicationLost({ attemptId, kind = 'result', now }) {
+    this.database
+      .prepare("UPDATE player_publications SET status = 'expired', last_checked_at_ms = ? WHERE attempt_id = ? AND kind = ? AND status = 'receipt'")
+      .run(now, attemptId, checkKind(kind));
+    return this.getPlayerPublication(attemptId, kind);
+  }
+
+  /**
    * Fase 5: de bundel staat in de ID van de speler, maar het antwoord van de wallet
    * bereikte de server nooit (of te laat). De txid van de chain is dan meteen het
    * ontvangstbewijs én de bevestiging. Alleen vanuit 'pending' of 'expired'.

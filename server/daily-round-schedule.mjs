@@ -89,11 +89,10 @@ const LEGACY_DEFINITION_GAMES = new Set(['word-grid@1.0.0']);
  * Fase 5 stap 9: games waarvan de echte Daily commitment-schema 2 publiceert, met
  * het versleuteladres (uit de salt) waarnaar spelers hun zetten verzegelen. Per
  * slug, dus ook voor een latere versie van de game. Standaard uit: een game die
- * hier niet staat (nu Word Grid) blijft schema 1, byte voor byte zoals altijd.
- * Word Grid pas toevoegen na een nacht waarin een echte Number Target-ronde
- * met adres `verified` werd.
+ * hier niet staat, blijft schema 1, byte voor byte zoals altijd.
+ * Number Target sinds de ronde van 17 nov 2026, Word Grid sinds die van 22 dec 2026.
  */
-export const SEALED_DAILY_GAMES = Object.freeze(new Set(['number-target']));
+export const SEALED_DAILY_GAMES = Object.freeze(new Set(['number-target', 'word-grid']));
 
 /**
  * Krijgt een nieuwe ronde van deze game een versleuteladres (commitment-schema 2)?

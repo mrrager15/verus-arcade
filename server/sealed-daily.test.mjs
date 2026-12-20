@@ -1,11 +1,12 @@
-// Fase 5 stap 9: de echte Daily van Number Target krijgt een versleuteladres
-// (commitment-schema 2); Word Grid, bestaande rondes en de nachtcyclus blijven zoals ze zijn.
+// Fase 5 stap 9: de echte Daily van Number Target en Word Grid krijgt een versleuteladres
+// (commitment-schema 2); bestaande rondes en de nachtcyclus blijven zoals ze zijn.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 
 import { roundKeyFromSalt } from '../shared/round-key.mjs';
-import { validateCommitment } from '../shared/round-proof.mjs';
+import { validateCommitment, verifyRoundRevealSync } from '../shared/round-proof.mjs';
 import { canonicalJson } from './canonical-json.mjs';
 import { DailyService } from './daily-service.mjs';
 import {
@@ -66,11 +67,11 @@ async function createRealDaily(context, game, date, seed = 7) {
   return { hiddenDefinition, prepared, onChain: Buffer.from(hex, 'hex').toString('utf8') };
 }
 
-test('schakelaar: testrondes altijd, echte Daily alleen Number Target', () => {
-  assert.deepEqual([...SEALED_DAILY_GAMES], ['number-target']);
+test('schakelaar: testrondes altijd, echte Daily alleen de games in de lijst', () => {
+  assert.deepEqual([...SEALED_DAILY_GAMES], ['number-target', 'word-grid']);
   assert.equal(withEncryptionAddressFor({ game: NUMBER_TARGET, testMode: false }), true);
   assert.equal(withEncryptionAddressFor({ game: { gameId: 'number-target', gameVersion: '2.0.0' }, testMode: false }), true);
-  assert.equal(withEncryptionAddressFor({ game: WORD_GRID, testMode: false }), false);
+  assert.equal(withEncryptionAddressFor({ game: WORD_GRID, testMode: false }), true);
   assert.equal(withEncryptionAddressFor({ game: { gameId: 'nieuwe-game', gameVersion: '1.0.0' }, testMode: false }), false, 'standaard uit');
   assert.equal(withEncryptionAddressFor({ game: WORD_GRID, testMode: true }), true);
   assert.equal(withEncryptionAddressFor({ game: NUMBER_TARGET, testMode: true }), true);
@@ -79,10 +80,10 @@ test('schakelaar: testrondes altijd, echte Daily alleen Number Target', () => {
   assert.equal(Object.isFrozen(SEALED_DAILY_GAMES), true);
 });
 
-test('nachtcyclus: zelfde games in dezelfde volgorde; alleen Number Target krijgt een adres', () => {
+test('nachtcyclus: zelfde games in dezelfde volgorde; beide krijgen een adres', () => {
   const games = dailyGames();
   assert.deepEqual(games.map((g) => `${g.gameId}@${g.gameVersion}`), ['number-target@1.0.0', 'word-grid@1.0.0']);
-  assert.deepEqual(games.map((game) => withEncryptionAddressFor({ game, testMode: false })), [true, false]);
+  assert.deepEqual(games.map((game) => withEncryptionAddressFor({ game, testMode: false })), [true, true]);
 });
 
 test('echte Number Target-ronde: commitment-schema 2 met het adres uit haar eigen salt', async () => {
@@ -117,11 +118,33 @@ test('echte Number Target-ronde: commitment-schema 2 met het adres uit haar eige
   context.database.close();
 });
 
-test('echte Word Grid-ronde: commitment-schema 1, byte voor byte zoals altijd', async () => {
+test('echte Word Grid-ronde: commitment-schema 2 met het adres; definitie en reveal blijven schema 1', async () => {
   const context = setup();
   const { hiddenDefinition, prepared, onChain } = await createRealDaily(context, WORD_GRID, '2026-11-17');
   assert.equal(hiddenDefinition.schemaVersion, 1, 'Word Grid 1.0.0 blijft definitieschema 1');
-  // Dezelfde bytes als de code van vóór stap 9 (schema 1, zonder adres).
+  const commitment = JSON.parse(onChain);
+  assert.equal(commitment.schemaVersion, 2);
+  assert.equal(commitment.roundEncryptionAddress, roundKeyFromSalt(hiddenDefinition.salt).address);
+  assert.equal(onChain.includes(hiddenDefinition.salt) || onChain.includes(hiddenDefinition.answer), false, 'salt en antwoord blijven geheim');
+  validateCommitment(commitment);
+  // Na de reveal klopt alles: zelfde hash, en het adres hoort bij de onthulde salt.
+  const reveal = { schemaVersion: 1, hiddenDefinition, commitmentTxid: TXID };
+  const checked = verifyRoundRevealSync({ commitment, reveal }, (text) => createHash('sha256').update(text, 'utf8').digest('hex'));
+  assert.deepEqual([checked.valid, checked.reason], [true, null]);
+
+  await context.coordinator.submit({ operationKey: prepared.operationKey });
+  await context.coordinator.reconcile({ recordId: prepared.recordId, operationKey: prepared.operationKey });
+  const service = new DailyService({ repository: context.repository, clock: () => Date.parse('2026-11-17T09:00:00.000Z') });
+  assert.equal(service.getCurrentRound({ gameId: 'word-grid' }).commitment.roundEncryptionAddress, commitment.roundEncryptionAddress);
+  context.database.close();
+});
+
+test('Word Grid-ronde zonder adres (t/m 21 dec 2026): commitment-schema 1, byte voor byte zoals altijd', async () => {
+  const context = setup();
+  const schedule = dailyRoundSchedule({ date: '2026-11-17', now: NOW });
+  const hiddenDefinition = createDailyHiddenDefinition({ schedule, game: WORD_GRID, random: fixedRandom(7) });
+  const prepared = await context.coordinator.prepare({ hiddenDefinition });
+  const onChain = Buffer.from(context.published.at(-1).changes[COMMITMENT_KEY][0], 'hex').toString('utf8');
   assert.equal(onChain, canonicalJson(publicCommitment({
     definition: hiddenDefinition, hiddenDefinitionSha256: prepared.commitment.hiddenDefinitionSha256, schema: 1,
   })));

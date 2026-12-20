@@ -56,6 +56,11 @@ import { VerusRequestError, walletCompatibleIdentity } from './verus/requests.mj
 const REQUEST_ID_HEX = /^[0-9a-f]{40}$/;
 const KINDS = ['result', 'attestation', 'bundle'];
 const RECHECK_MS = 15_000;
+/**
+ * Een transactie uit de wallet geldt ±20 blokken. De wallet kan haar maken tot het verzoek
+ * verloopt; zoveel blokken dáárna kan ze zeker niet meer in een blok komen (met marge).
+ */
+export const UPDATE_LOST_AFTER_BLOCKS = 40;
 
 function checkKind(kind) {
   if (!KINDS.includes(kind)) throw new DailyServiceError('INVALID_PUBLICATION_KIND', 'kind must be result, attestation or bundle', 400);
@@ -459,8 +464,17 @@ export class PlayerPublicationService {
           });
           Object.assign(summary, { after: stored.status, txid: stored.publishedTxid, height: stored.publishedHeight });
         } else {
-          const receipt = await this.verus.transactionStatus(publication.receiptTxid);
-          if (receipt && receipt.confirmations >= 1) {
+          // Staat het record er niet en kan de transactie niet meer bevestigen, dan is ze
+          // verloren: zonder dit blijft de speler voor altijd op haar wachten.
+          const lost = tip > publication.expiresHeight + UPDATE_LOST_AFTER_BLOCKS;
+          const receipt = await this.verus.transactionStatus(publication.receiptTxid).catch((error) => {
+            if (lost) return null; // de daemon antwoordt met een fout op een transactie die hij niet kent
+            throw error;
+          });
+          if (lost && !(receipt?.confirmations >= 1)) {
+            const stored = this.repository.markPlayerPublicationLost({ attemptId: publication.attemptId, kind, now: this.clock() });
+            Object.assign(summary, { after: stored.status, lost: true });
+          } else if (receipt && receipt.confirmations >= 1) {
             const stored = this.repository.markPlayerPublicationMismatch({ attemptId: publication.attemptId, kind, now: this.clock() });
             Object.assign(summary, { after: stored.status, receiptConfirmations: receipt.confirmations });
           } else {

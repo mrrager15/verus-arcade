@@ -41,7 +41,7 @@ if (fs.existsSync('.env')) process.loadEnvFile('.env');
 const { makeArcadeApp, config } = await import('../../server/app.mjs');
 const { createRuntimeServices } = await import('../../server/runtime-services.mjs');
 const { createRoundAttestations } = await import('../../server/attestation-service.mjs');
-const { createDailyHiddenDefinition, testRoundSchedule } = await import('../../server/daily-round-schedule.mjs');
+const { createDailyHiddenDefinition, testRoundSchedule, withEncryptionAddressFor } = await import('../../server/daily-round-schedule.mjs');
 const { dailyGames } = await import('../../server/games/generators.mjs');
 const { ResultCoordinator } = await import('../../server/result-coordinator.mjs');
 const { RevealCoordinator } = await import('../../server/reveal-coordinator.mjs');
@@ -108,7 +108,7 @@ try {
       const schedule = testRoundSchedule({ minutes: 30, game });
       const coordinator = new RoundCoordinator({ repository, gateway: paperGateway, commitmentVdxfKey: KEYS.commitment });
       const hiddenDefinition = createDailyHiddenDefinition({ schedule, game });
-      const prepared = await coordinator.prepare({ hiddenDefinition, withEncryptionAddress: game.gameId === 'number-target' });
+      const prepared = await coordinator.prepare({ hiddenDefinition, withEncryptionAddress: withEncryptionAddressFor({ game, testMode: false }) });
       await coordinator.reconcile({ recordId: prepared.recordId, operationKey: prepared.operationKey });
       rounds.push({ gameId: game.gameId, recordId: prepared.recordId, definition: hiddenDefinition, closesAtMs: schedule.closesAtMs });
     }
@@ -143,22 +143,20 @@ try {
     });
   }
 
-  const [sealedRound] = rounds.filter((r) => r.gameId === 'number-target');
-  await step('word-grid: verzegelen kan niet zonder versleuteladres', async () => {
-    const other = rounds.find((r) => r.gameId === 'word-grid');
-    expect(await codeOf(player.publish(other.attemptId, 'bundle')) === 'BUNDLE_NOT_AVAILABLE', 'expected BUNDLE_NOT_AVAILABLE');
-  });
-  await step('number-target: zetten verzegelen', async () => {
-    const { delivered, after, approved } = await player.publish(sealedRound.attemptId, 'bundle');
+  // Van achter naar voren, zodat de eerste ronde hieronder nog een onbevestigde update heeft.
+  const [sealedRound] = rounds;
+  for (const round of [...rounds].reverse()) await step(`${round.gameId}: zetten verzegelen`, async () => {
+    const { delivered, after, approved } = await player.publish(round.attemptId, 'bundle');
     expect(!delivered.error && after.status === 'receipt', `${delivered.error} / ${after.status}`);
     expect(after.receiptTxid === approved.txid, 'the server stored another transaction');
-    const { ivk } = roundKeyFromSalt(sealedRound.definition.salt);
+    const { ivk } = roundKeyFromSalt(round.definition.salt);
     const record = await recordInTransaction(approved.transaction, ivk);
     expect(!record.ivkPublished, 'the viewing key is in the identity');
-    expect(JSON.stringify(parseActionBundle(record.text).actions) === JSON.stringify(sealedRound.moves), 'the sealed moves differ');
+    expect(JSON.stringify(parseActionBundle(record.text).actions) === JSON.stringify(round.moves), 'the sealed moves differ');
     expect(await codeOf(recordInTransaction(approved.transaction, roundKeyFromSalt('00'.repeat(32)).ivk)) !== null, 'another key opens the bundle');
     const raw = JSON.stringify(approved.transaction);
-    expect(!raw.includes(Buffer.from(record.text).toString('hex')) && !raw.includes(sealedRound.moves[0]), 'the moves are readable in the transaction');
+    expect(!raw.includes(Buffer.from(record.text).toString('hex')) && !round.moves.some((move) => raw.includes(move)), 'the moves are readable in the transaction');
+    if (round !== sealedRound) confirmOnPaper(round.attemptId, 'bundle', approved.txid);
     return 'alleen leesbaar met de sleutel van de ronde';
   });
   await step('tweede update vóór bevestiging wordt tegengehouden', async () => {
@@ -198,7 +196,7 @@ try {
       const listed = await player.api(`/api/v1/rounds/${encodeURIComponent(round.recordId)}/results`);
       expect(JSON.stringify(listed).includes(TEST_OPERATOR.iAddress), 'the player is missing from the results');
       const late = await codeOf(player.publish(round.attemptId, 'bundle'));
-      expect(late === (round === sealedRound ? 'ROUND_ALREADY_REVEALED' : 'BUNDLE_NOT_AVAILABLE'), `late seal: ${late}`);
+      expect(late === 'ROUND_ALREADY_REVEALED', `late seal: ${late}`);
     });
   }
 } finally {

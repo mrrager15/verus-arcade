@@ -258,8 +258,8 @@ round is still open, and no longer after the reveal. It is only available in a
 round whose commitment carries `roundEncryptionAddress` (commitment schema 2).
 `round-create` chooses the schema of a new round with `withEncryptionAddressFor`
 (`server/daily-round-schedule.mjs`): test rounds always get schema 2; a real Daily
-only for the games listed in `SEALED_DAILY_GAMES` (today: Number Target, from the
-round of 17 Nov 2026). Word Grid stays on schema 1. Existing rounds never change
+only for the games listed in `SEALED_DAILY_GAMES` (Number Target from the
+round of 17 Nov 2026, Word Grid from the round of 22 Dec 2026). Existing rounds never change
 schema. Adding a game to the list is a code change; do it only after a real round
 of a listed game was revealed and checked `verified`.
 
@@ -398,5 +398,8 @@ The test operator `arcade-storage-poc@` needs its own coins for test rounds.
   commitment again.
 - `EXPIRED_TRANSACTION_CONFLICT` means the identity was updated by something else in the
   meantime. Nothing is changed; find out which update that was first.
+- A player's update can expire too. The server reads the identity back; if the record is
+  not there 40 blocks after the request expired, the publication becomes `expired` and the
+  player can ask for a new QR code. The old transaction ID stays in the database.
 - Never prepare a reveal to work around unconfirmed results. Both transactions
   update the same identity and must remain sequential.

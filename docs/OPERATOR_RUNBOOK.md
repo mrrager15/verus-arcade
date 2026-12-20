@@ -327,6 +327,9 @@ Every run appends one JSON line to `server/data/daily-cycle.log`. The lock file
 `server/data/daily-cycle.lock` prevents two cycles at once (Task Scheduler and
 an operator, say); a lock older than 30 minutes is treated as stale.
 
+A transaction that expires before it is mined (see [Recovery](#recovery)) is signed
+and submitted again by the cycle itself; the step is logged with `expired`.
+
 For Windows Task Scheduler use `scripts/operator/daily-cycle.cmd`, which sets
 the ACK, runs the cycle with `--max-wait 900`, and runs it once more on exit
 code 3. A daily trigger at 01:10 local time with a one-hour repetition for three
@@ -365,5 +368,18 @@ confirmed; `unavailable` means the RPC could not be read and proves nothing. See
 - Submission retries reuse the signed journal instead of creating a transaction.
 - Reconciliation is safe to repeat while waiting for confirmations.
 - On failure, preserve the database and journal, then diagnose the recorded error.
+- The daemon gives every signed transaction an expiry height, about 20 blocks ahead.
+  If no miner includes it in time, it can never confirm. `results-submit`,
+  `results-reconcile`, `reveal-submit`, `reveal-reconcile`, `round-submit` and
+  `round-open` detect this and report `expiredTransaction`. They only do so when the
+  daemon does not know the transaction, its expiry height is at least 3 blocks behind
+  the tip, and the operator identity still sits on the output the transaction wanted to
+  spend. The journal row is kept as `failed` / `TX_EXPIRED` under
+  `<operation key>:expired:<txid>`; then repeat the prepare step (`results-prepare`,
+  `reveal-prepare`, or `round-recommit` for a commitment, with
+  `VERUS_OPERATOR_ACK=RECOMMIT_VRSCTEST_ROUND`). `round-recommit` signs exactly the same
+  commitment again.
+- `EXPIRED_TRANSACTION_CONFLICT` means the identity was updated by something else in the
+  meantime. Nothing is changed; find out which update that was first.
 - Never prepare a reveal to work around unconfirmed results. Both transactions
   update the same identity and must remain sequential.

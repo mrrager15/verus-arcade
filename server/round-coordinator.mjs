@@ -71,6 +71,10 @@ export class RoundCoordinator {
       now,
       commitmentSchema: commitment.schemaVersion,
     });
+    return this.#sign({ recordId, operationKey, commitment, now });
+  }
+
+  async #sign({ recordId, operationKey, commitment, now }) {
     const prepared = await this.gateway.prepareIdentityUpdate({
       journalId: crypto.randomUUID(),
       operationType: 'round-commitment',
@@ -81,6 +85,32 @@ export class RoundCoordinator {
       now,
     });
     return { recordId, operationKey, commitment, journal: prepared.entry };
+  }
+
+  /**
+   * Dezelfde commitment opnieuw tekenen voor een bestaande ronde die nog niet open
+   * is en geen lopende transactie heeft (de vorige is vervallen). De definitie, haar
+   * hash en het schema komen uit de database en veranderen niet.
+   */
+  async prepareAgain({ recordId }) {
+    const round = this.repository.getRound(recordId);
+    const definition = this.repository.getRoundPrivateDefinition(recordId);
+    if (round?.status !== 'commit_pending' || round.chain_id !== 'vrsctest' || !definition) {
+      throw new Error('Only a VRSCTEST round that is still waiting for its commitment can be committed again');
+    }
+    const operationKey = `${round.chain_id}:${recordId}:commitment:v1`;
+    if (this.repository.getChainOperation(operationKey)) {
+      throw new Error('This round already has a commitment transaction');
+    }
+    if (hiddenDefinitionHash(definition) !== round.commitment_hash) {
+      throw new Error('Hidden definition no longer matches the round commitment');
+    }
+    const commitment = publicCommitment({
+      definition,
+      hiddenDefinitionSha256: round.commitment_hash,
+      schema: Number(round.commitment_schema),
+    });
+    return this.#sign({ recordId, operationKey, commitment, now: this.clock() });
   }
 
   async submit({ operationKey }) {

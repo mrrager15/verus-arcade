@@ -9,9 +9,16 @@
  *   node scripts/operator/round-lifecycle.mjs round-submit <ronde-id>
  *   node scripts/operator/round-lifecycle.mjs round-open   <ronde-id>
  *
+ *   Commitment vervallen vóór ze in een blok kwam: dezelfde commitment opnieuw tekenen
+ *   (daarna weer round-submit en round-open):
+ *   node scripts/operator/round-lifecycle.mjs round-recommit <ronde-id>
+ *
  *   Afsluiten en publiceren (ongewijzigd t.o.v. v1):
  *   finalize | results-prepare | results-submit | results-reconcile |
  *   reveal-prepare | reveal-submit | reveal-reconcile  <ronde-id>
+ *
+ * Vervalt een uitgezonden transactie, dan meldt de submit- of reconcile-stap
+ * `expiredTransaction` en kan dezelfde prepare-stap opnieuw.
  *
  * Elke muterende actie vereist VERUS_OPERATOR_ACK met de exacte waarde uit
  * `acknowledgements` hieronder. Tekenen, uitzenden en bevestigen blijven
@@ -57,6 +64,7 @@ const [action, ...rest] = process.argv.slice(2);
 
 const acknowledgements = {
   'round-create': 'CREATE_VRSCTEST_ROUND',
+  'round-recommit': 'RECOMMIT_VRSCTEST_ROUND',
   'round-submit': 'SUBMIT_VRSCTEST_ROUND',
   'round-open': 'OPEN_VRSCTEST_ROUND',
   finalize: 'FINALIZE_VRSCTEST_ROUND',
@@ -161,7 +169,7 @@ try {
       if (!journal || journal.state === 'failed') {
         throw new Error(
           `Ronde ${recordId} bestaat al maar haar commitment is niet getekend (journaal: ${journal?.state ?? 'ontbreekt'}). ` +
-            'Kies een andere datum (--date) of verwijder de ronde uit de database.',
+            'Ontbreekt het journaal, dan tekent round-recommit dezelfde commitment opnieuw; kies anders een andere datum (--date).',
         );
       }
       outcome = {
@@ -225,7 +233,9 @@ try {
     const revealOperationKey = `vrsctest:${round.round_id}:reveal:v1`;
     let stepResult = null;
 
-    if (action === 'round-submit') {
+    if (action === 'round-recommit') {
+      await rounds.prepareAgain({ recordId: round.id });
+    } else if (action === 'round-submit') {
       // Stap 2 van 3: de getekende commitment uitzenden.
       stepResult = await rounds.submit({ operationKey });
     } else if (action === 'round-open') {
@@ -236,22 +246,26 @@ try {
     } else if (action === 'results-prepare') {
       await results.prepare({ roundRecordId });
     } else if (action === 'results-submit') {
-      await results.submit({ operationKey: resultsOperationKey });
+      stepResult = await results.submit({ operationKey: resultsOperationKey });
     } else if (action === 'results-reconcile') {
-      await results.reconcile({ roundRecordId, operationKey: resultsOperationKey });
+      stepResult = await results.reconcile({ roundRecordId, operationKey: resultsOperationKey });
     } else if (action === 'reveal-prepare') {
       await reveal.prepare({ roundRecordId });
     } else if (action === 'reveal-submit') {
-      await reveal.submit({ operationKey: revealOperationKey });
+      stepResult = await reveal.submit({ operationKey: revealOperationKey });
     } else if (action === 'reveal-reconcile') {
-      await reveal.reconcile({ roundRecordId, operationKey: revealOperationKey });
+      stepResult = await reveal.reconcile({ roundRecordId, operationKey: revealOperationKey });
     }
 
     const currentRound = repository.getRound(roundRecordId);
     const resultSet = repository.getRoundResultSet(roundRecordId);
     const publicReveal = repository.getRoundReveal(roundRecordId);
-    const nextStep =
-      action === 'round-submit' && stepResult?.submitted
+    const expired = stepResult?.expired ?? null;
+    const nextStep = expired
+      ? `Transactie vervallen (uiterste blok ${expired.expiryHeight}); opnieuw voorbereiden met ${
+          action.startsWith('round-') ? 'round-recommit' : action.startsWith('results-') ? 'results-prepare' : 'reveal-prepare'
+        }`
+      : action === 'round-submit' && stepResult?.submitted
         ? `node scripts/operator/round-lifecycle.mjs round-open ${roundRecordId} (herhaal tot roundStatus "open")`
         : action === 'round-open' && !stepResult?.confirmed
           ? 'Nog niet bevestigd; herhaal round-open over ongeveer een minuut'
@@ -283,6 +297,7 @@ try {
           reveal: publicReveal ? { confirmed: true, txid: publicReveal.revealTxid } : null,
           revealJournal: journalSummary(repository.getChainOperation(revealOperationKey)),
           hiddenDefinitionPresent: repository.getRoundPrivateDefinition(roundRecordId) !== null,
+          ...(expired ? { expiredTransaction: expired } : {}),
           ...(nextStep ? { nextStep } : {}),
         },
         null,

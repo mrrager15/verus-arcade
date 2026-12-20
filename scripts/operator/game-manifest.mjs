@@ -87,11 +87,11 @@ try {
       });
       out({ operation: 'game-manifest-publish-prepare', operator: mode.operator.name, keyName, keyId, bytes: Buffer.byteLength(json), journal: { state: prepared.entry.state, txid: prepared.entry.txid } });
     } else if (action === 'publish-submit') {
-      await gateway.submit({ operationKey, now: Date.now() });
-      out({ operation: 'game-manifest-publish-submit', journal: journal() });
+      const result = await gateway.submit({ operationKey, now: Date.now() });
+      out({ operation: 'game-manifest-publish-submit', journal: journal(), ...(result.expired ? { expiredTransaction: result.expired } : {}) });
     } else if (action === 'publish-reconcile') {
-      await gateway.reconcile({ operationKey, now: Date.now() });
-      out({ operation: 'game-manifest-publish-reconcile', journal: journal() });
+      const result = await gateway.reconcile({ operationKey, now: Date.now() });
+      out({ operation: 'game-manifest-publish-reconcile', journal: journal(), ...(result.expired ? { expiredTransaction: result.expired } : {}) });
     } else if (action === 'verify') {
       const identity = await rpc('getidentity', [mode.operator.iAddress]);
       const values = identity?.identity?.contentmultimap?.[keyId] ?? [];

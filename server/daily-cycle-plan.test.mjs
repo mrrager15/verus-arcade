@@ -19,6 +19,7 @@ test('nachtcyclus: volgende stap per toestand van de ronde', () => {
     [round('closed', { resultsJournal: j('confirmed'), revealJournal: j('signed') }), { attestationsDone: true }, { action: 'reveal-submit' }],
     [round('closed', { resultsJournal: j('confirmed'), revealJournal: j('submitted') }), { attestationsDone: true }, { action: 'reveal-reconcile', wait: true }],
     [round('revealed'), {}, { done: true }],
+    [round('commit_pending', { commitment: { journal: null } }), {}, { action: 'round-recommit' }],
     [round('commit_pending', { commitment: { journal: j('signed') } }), {}, { action: 'round-submit' }],
     [round('commit_pending', { commitment: { journal: j('submitted') } }), {}, { action: 'round-open', wait: true }],
     [round('closed', { resultsJournal: j('failed') }), {}, { blocked: 'results journal failed' }],

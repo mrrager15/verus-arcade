@@ -948,6 +948,31 @@ export class ArcadeRepository {
         .get(operationKey);
     });
   }
+
+  /**
+   * Een aantoonbaar vervallen transactie opzij zetten: de rij blijft bestaan
+   * (`failed`, `TX_EXPIRED`, met haar ruwe transactie) onder een eigen sleutel, zodat
+   * dezelfde operatie opnieuw getekend kan worden. Het bewijs levert de gateway.
+   */
+  archiveExpiredChainOperation({ operationKey, txid, now }) {
+    return inImmediateTransaction(this.database, () => {
+      const archivedKey = `${operationKey}:expired:${txid}`;
+      const updated = this.database
+        .prepare(`
+          UPDATE transaction_journal
+          SET state = 'failed', error_code = 'TX_EXPIRED', operation_key = ?, updated_at_ms = ?
+          WHERE operation_key = ? AND txid = ? AND state IN ('signed', 'submitted', 'uncertain')
+        `)
+        .run(archivedKey, now, operationKey, txid);
+      if (updated.changes !== 1) {
+        throw new RepositoryConflictError(
+          'CHAIN_OPERATION_STATE_CONFLICT',
+          'Only an unconfirmed operation with this transaction can expire',
+        );
+      }
+      return this.getChainOperation(archivedKey);
+    });
+  }
   // ---------- fase 1: handtekeningverzoeken per poging ----------
 
   getAttemptSignature(attemptId) {

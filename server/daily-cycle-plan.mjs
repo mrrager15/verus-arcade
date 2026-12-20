@@ -6,13 +6,16 @@
  * scripts/operator/daily-cycle.mjs voert die stappen één voor één uit en wacht
  * na elke uitgezonden identity-update tot ze bevestigd is, vóór de volgende
  * (twee onbevestigde updates op dezelfde operator-ID spenderen dezelfde output).
- * Herstartbaar: de journalen in de database zeggen waar elke ronde staat.
+ * Herstartbaar: de journalen in de database zeggen waar elke ronde staat. Vervalt een
+ * transactie (niet op tijd in een blok), dan verdwijnt haar journaal uit `inspect` en
+ * volgt vanzelf opnieuw de voorbereidende stap.
  */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** VERUS_OPERATOR_ACK per stap (zelfde waarden als de losse commando's). */
 export const STEP_ACKS = Object.freeze({
   'round-create': 'CREATE_VRSCTEST_ROUND',
+  'round-recommit': 'RECOMMIT_VRSCTEST_ROUND',
   'round-submit': 'SUBMIT_VRSCTEST_ROUND',
   'round-open': 'OPEN_VRSCTEST_ROUND',
   finalize: 'FINALIZE_VRSCTEST_ROUND',
@@ -42,6 +45,7 @@ export function nextRoundStep(inspect, { now = Date.now(), attestationsDone = fa
       return { blocked: 'round failed' };
     case 'commit_pending': {
       const commitment = state(inspect.commitment?.journal);
+      if (commitment === null) return { action: 'round-recommit' }; // vorige transactie vervallen
       if (commitment === 'signed') return { action: 'round-submit' };
       if (commitment === 'submitted') return { action: 'round-open', wait: true };
       return { blocked: `commitment journal ${commitment}` };

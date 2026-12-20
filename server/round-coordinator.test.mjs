@@ -240,3 +240,31 @@ test('round preparation rejects mainnet and unknown schema fields', async () => 
   );
   context.database.close();
 });
+
+test('prepareAgain tekent exact dezelfde commitment opnieuw, alleen als de vorige transactie vervallen is', async () => {
+  for (const withEncryptionAddress of [false, true]) {
+    const context = setup();
+    await context.coordinator.prepare({ hiddenDefinition: DEFINITION, withEncryptionAddress });
+    const again = await context.coordinator.prepareAgain({ recordId: DEFINITION.roundId });
+    const [first, second] = context.calls.filter((call) => call.method === 'prepare').map((call) => call.input);
+    assert.deepEqual(second.changes, first.changes, 'byte voor byte dezelfde commitment');
+    assert.equal(second.operationKey, first.operationKey);
+    assert.notEqual(second.journalId, first.journalId);
+    assert.equal(again.commitment.schemaVersion, withEncryptionAddress ? 2 : 1);
+
+    // Zolang er een transactie loopt, niet opnieuw tekenen.
+    context.repository.planChainOperation({
+      id: 'journal-1', operationType: 'round-commitment', operationKey: first.operationKey,
+      chainId: 'vrsctest', identityIAddress: 'i4hktkkrvYoUfLZpXWQU5hagpnJuFSaNLp', payloadHash: '0'.repeat(64), now: 1_000,
+    });
+    await assert.rejects(context.coordinator.prepareAgain({ recordId: DEFINITION.roundId }), /already has a commitment transaction/);
+    context.database.close();
+  }
+  const opened = setup();
+  const prepared = await opened.coordinator.prepare({ hiddenDefinition: DEFINITION });
+  opened.setConfirmed(true);
+  await opened.coordinator.reconcile({ recordId: prepared.recordId, operationKey: prepared.operationKey });
+  await assert.rejects(opened.coordinator.prepareAgain({ recordId: DEFINITION.roundId }), /still waiting for its commitment/);
+  await assert.rejects(opened.coordinator.prepareAgain({ recordId: 'word-grid:1.0.0:2026-07-27' }), /still waiting for its commitment/);
+  opened.database.close();
+});

@@ -10,6 +10,8 @@
  * eigen ACK; tussen twee identity-updates op de operator-ID wacht het altijd op
  * een bevestiging. Herstartbaar: wordt `--max-wait` (standaard 480 s) bereikt,
  * dan stopt het met exitcode 3 en gaat een volgende aanroep verder.
+ * Een transactie die vervalt (±20 blokken zonder opgenomen te worden), wordt
+ * opnieuw getekend en uitgezonden; de vervallen rij blijft in het journaal.
  * Met ARCADE_TEST_ROUNDS=1: alleen testrondes afsluiten (geen nieuwe Daily's).
  *
  * Exitcodes: 0 klaar, 3 nog bezig (opnieuw uitvoeren), 1 geblokkeerd of fout.
@@ -74,6 +76,10 @@ async function advance(roundId) {
     }
     const result = await lifecycle(step.action, roundId);
     if (result.code !== 0) { steps.push({ round: roundId, action: step.action, error: result.error }); return 'blocked'; }
+    if (result.json?.expiredTransaction) { // niet op tijd in een blok: de volgende stap tekent opnieuw
+      steps.push({ round: roundId, action: step.action, expired: result.json.expiredTransaction });
+      continue;
+    }
     if (!step.wait) { steps.push({ round: roundId, action: step.action, status: result.json?.roundStatus }); continue; }
     const again = nextRoundStep(result.json, { now: Date.now(), attestationsDone });
     if (again.action === step.action) {

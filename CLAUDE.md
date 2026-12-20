@@ -21,7 +21,7 @@ Stack: SvelteKit (adapter-node) + Express + SQLite (`node:sqlite`) + verusd JSON
 | `shared/games/<game>/<versie>/` | `rules.mjs`, `generator.mjs`, `answers.mjs`, `vectors.json`; register in `shared/games/index.mjs` |
 | `scripts/operator/` | Operator-commando's (rondes, nachtcyclus, attestaties, manifesten, publicaties), elk met een ACK |
 | `scripts/integration/` | Tests tegen een echte VRSCTEST-daemon |
-| `scripts/agent/` | Hulpscripts voor Claude: RPC-relay (+ `relay-policy.mjs`), `http-check`, `net-check`, `replay-check`; onafhankelijke controles via de publieke RPC: `round-check`, `profile-check`, `bundle-check`, `round-replay-check` |
+| `scripts/agent/` | Hulpscripts voor Claude: RPC-relay (+ `relay-policy.mjs`), `http-check`, `net-check`, `replay-check`; onafhankelijke controles via de publieke RPC: `round-check`, `profile-check`, `bundle-check`, `round-replay-check`; automatische testspeler: `test-player`, `test-wallet`, `e2e-local` |
 | `scripts/storage-poc/` | Experimenten met Verus-opslag |
 | `vendor/verus-connect/` | Gevendorde login-bibliotheek. **Niet wijzigen**; uitbreiden met een router ervoor |
 | `docs/` | `OPERATOR_RUNBOOK.md`, `SDK.md`, `INDEPENDENT_VERIFIER.md`, `TECHNICAL_FOUNDATION.md`, ADR's in `docs/adr/` |
@@ -40,6 +40,7 @@ npm run server:watch -- --test   # idem, met korte testrondes
 npm run dev               # Vite op 5173 (alleen localhost)
 npm run build:verifier    # losse verifier: build-verifier/index.html (één zelfstandig bestand)
 npm run preview:verifier  # die bekijken op http://localhost:4174 (herstarten na een nieuwe build)
+node scripts/agent/e2e-local.mjs   # login tot attestatie met een nagebootste wallet (daemon nodig, zendt niets uit)
 node scripts/agent/round-check.mjs <ronde-id>       # ronde nagaan via de publieke RPC (geen server, geen .env)
 node scripts/agent/profile-check.mjs <i-adres>      # profiel idem (ook verzegelde bundels)
 node scripts/agent/bundle-check.mjs <i-adres> <ronde-id>   # één verzegelde bundel idem
@@ -76,7 +77,10 @@ Code in `shared/` draait ook in de browser: geen `Buffer`, geen `node:`-imports,
 - Na elke wijziging `npm test` en `npm run check`; na een frontendwijziging ook `npm run build`.
 - Tests staan naast de code (`*.test.mjs`) en moeten onder een glob van het `test`-script vallen.
 - `scripts/integration/` en operator-commando's alleen bewust draaien, op VRSCTEST, met hun ACK.
-- Wallet-tests met Verus Mobile doet een mens; beschrijf precies wat die moet doen.
+- Raakt een wijziging login, tekenen, publiceren, attestaties of de API: draai ook `node scripts/agent/e2e-local.mjs`
+  (±2 s; eigen server op poort 8110, tijdelijke database, testspeler `arcade-storage-poc@`, niets uitgezonden).
+- Wallet-tests met Verus Mobile zelf doet een mens, en alleen als de proef hierboven het niet kan bewijzen:
+  een nieuwe Mobile-versie, de QR op het scherm, de weg telefoon → pc. Beschrijf precies wat die moet doen.
 
 ## Branches
 

@@ -24,7 +24,8 @@ import { SessionStore } from './session-store.mjs';
 import { ANSWERS, pickAnswer } from './words.mjs';
 
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data');
-const STATE_PATH = path.join(DATA_DIR, 'state.json');
+// ARCADE_STATE_PATH: eigen bestand voor een proefserver naast de echte (scripts/agent/e2e-local.mjs).
+const STATE_PATH = process.env.ARCADE_STATE_PATH ?? path.join(DATA_DIR, 'state.json');
 
 const MAX_GUESSES = 6;
 const WORD_LENGTH = 5;
@@ -40,7 +41,7 @@ function loadState() {
 }
 
 function saveState() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
   fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 2));
 }
 

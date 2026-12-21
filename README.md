@@ -27,6 +27,11 @@ for normal development, and a PBaaS deployment is a later architectural option.
 - Sealed moves (VRSCTEST test rounds): a player can put their moves on chain during
   the round, encrypted to a round address whose key only follows from the reveal;
   afterwards anyone can open, replay and compare them with the official result.
+- Free testnet names: a player without a VerusID opens `/name`, picks who may recover the
+  identity, and requests `name.VRSCTEST@` from Verus Mobile ("Request VerusID"). The server
+  only accepts and answers the request; the operator registers each name after approval,
+  paid from a dedicated address, and checks the registration before broadcasting it
+  ([runbook, section 10](docs/OPERATOR_RUNBOOK.md#10-free-names-provisioning-phase-9-b)).
 
 The first complete accelerated Daily Seed lifecycle was successfully executed on
 VRSCTEST on 2026-07-25:

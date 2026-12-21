@@ -10,18 +10,18 @@ Stack: SvelteKit (adapter-node) + Express + SQLite (`node:sqlite`) + verusd JSON
 
 | Pad | Inhoud |
 | --- | --- |
-| `src/` | SvelteKit-UI; bord per game in `src/lib/games/`; routes `profile`, `verify`, `attestations` |
+| `src/` | SvelteKit-UI; bord per game in `src/lib/games/`; routes `profile`, `verify`, `attestations`, `name` (gratis naam aanvragen, zonder login) |
 | `src/lib/verifier/` | Onafhankelijke verifier (ronde, profiel, deellink): componenten voor de app én de losse verifier (`StandaloneApp.svelte`) |
 | `verifier/` | Ingang van de losse verifier (`index.html`, `main.ts`); build → `build-verifier/index.html` (gitignored), gepubliceerd op GitHub Pages |
-| `server/` | Express-app, API, Daily-service, bewijzen, attestaties, manifesten, nachtcyclus-plan |
+| `server/` | Express-app, API, Daily-service, bewijzen, attestaties, manifesten, nachtcyclus-plan, "kies je naam" (`provisioning-*.mjs`) |
 | `server/db/` | SQLite-repository en migraties |
 | `server/verus/` | Gateway, RPC-client, wallet-verzoeken, spelersrecords, profiel |
 | `server/games/` | Puzzelgeneratoren per game |
 | `shared/` | Code voor browser én server, zonder Node-imports: spelregels, Verus-MMR, rondebewijs, resultaatsets, spelersrecords, chain-lezer, handtekeningen, ontsleutelen, onafhankelijke controles (zie `docs/INDEPENDENT_VERIFIER.md`) |
 | `shared/games/<game>/<versie>/` | `rules.mjs`, `generator.mjs`, `answers.mjs`, `vectors.json`; register in `shared/games/index.mjs` |
-| `scripts/operator/` | Operator-commando's (rondes, nachtcyclus, attestaties, manifesten, publicaties), elk met een ACK |
+| `scripts/operator/` | Operator-commando's (rondes, nachtcyclus, attestaties, manifesten, publicaties, namen registreren: `provision.mjs`), elk met een ACK |
 | `scripts/integration/` | Tests tegen een echte VRSCTEST-daemon |
-| `scripts/agent/` | Hulpscripts voor Claude: RPC-relay (+ `relay-policy.mjs`), `http-check`, `net-check`, `replay-check`; onafhankelijke controles via de publieke RPC: `round-check`, `profile-check`, `bundle-check`, `round-replay-check`; automatische testspeler: `test-player`, `test-wallet`, `e2e-local`, `e2e-live` |
+| `scripts/agent/` | Hulpscripts voor Claude: RPC-relay (+ `relay-policy.mjs`), `http-check`, `net-check`, `replay-check`; onafhankelijke controles via de publieke RPC: `round-check`, `profile-check`, `bundle-check`, `round-replay-check`; automatische testspeler: `test-player`, `test-wallet`, `e2e-local`, `e2e-live`; naam aanvragen zoals Verus Mobile: `test-provisioning`, `provision-live` |
 | `scripts/storage-poc/` | Experimenten met Verus-opslag |
 | `vendor/verus-connect/` | Gevendorde login-bibliotheek. **Niet wijzigen**; uitbreiden met een router ervoor |
 | `docs/` | `OPERATOR_RUNBOOK.md`, `SDK.md`, `INDEPENDENT_VERIFIER.md`, `TECHNICAL_FOUNDATION.md`, ADR's in `docs/adr/` |
@@ -47,7 +47,7 @@ node scripts/agent/bundle-check.mjs <i-adres> <ronde-id>   # één verzegelde bu
 node scripts/agent/round-replay-check.mjs <ronde-id>       # hele ronde naspelen (lijst van de server, tegen de wortel op de chain)
 ```
 
-Operator-voorbeelden staan in `docs/OPERATOR_RUNBOOK.md` (rondes: sectie 0–5, publicaties: 6, nachtcyclus: 7, manifesten: 8, onafhankelijke controle: 9).
+Operator-voorbeelden staan in `docs/OPERATOR_RUNBOOK.md` (rondes: sectie 0–5, publicaties: 6, nachtcyclus: 7, manifesten: 8, onafhankelijke controle: 9, namen: 10).
 
 Code in `shared/` draait ook in de browser: geen `Buffer`, geen `node:`-imports, geen SDK; hashes en crypto via `@noble/*`. Een nieuwe gedeelde module die nog geen pagina importeert, apart nakijken met `npx tsc --ignoreConfig --noEmit --allowJs --checkJs --strict --skipLibCheck --module esnext --target es2022 --moduleResolution bundler --lib es2022,dom <bestand>`.
 
@@ -59,6 +59,7 @@ Code in `shared/` draait ook in de browser: geen `Buffer`, geen `node:`-imports,
 - **Niet tijdens de nachtcyclus**: bestaat `server/data/daily-cycle.lock`, dan geen operator-commando's starten.
 - Operator-scripts vragen een ACK-variabele (`VERUS_OPERATOR_ACK`, …): nooit omzeilen. Inspecteer een ronde vóór elke stap die iets verandert.
 - Testrondes alleen op een aparte test-operator-ID, nooit op de echte operator-ID (`Arcade@`).
+- **Een naam registreren kost 80 VRSCTEST: alleen na uitdrukkelijk akkoord van de eigenaar voor die ene naam.** Betalen alleen van het eigen betaaladres (`provision.mjs funds`), nooit met een joker (`*`, `R*`, `i*`) of zonder bron: de testnet-wallet kan gedeeld zijn met andere projecten. De webserver registreert nooit.
 - Een verborgen ronde-definitie nooit tonen vóór de reveal bevestigd is.
 - De chain is de bron van waarheid: een txid uit de wallet is een ontvangstbewijs (`receipt`); pas na teruglezen met gelijke hash is iets `published`.
 
@@ -78,7 +79,8 @@ Code in `shared/` draait ook in de browser: geen `Buffer`, geen `node:`-imports,
 - Tests staan naast de code (`*.test.mjs`) en moeten onder een glob van het `test`-script vallen.
 - `scripts/integration/` en operator-commando's alleen bewust draaien, op VRSCTEST, met hun ACK.
 - Raakt een wijziging login, tekenen, publiceren, attestaties of de API: draai ook `node scripts/agent/e2e-local.mjs`
-  (±2 s; eigen server op poort 8110, tijdelijke database, testspeler `arcade-storage-poc@`, niets uitgezonden).
+  (±2 s; eigen server op poort 8110, tijdelijke database, testspeler `arcade-storage-poc@`, niets uitgezonden; ook een
+  naamaanvraag zoals Verus Mobile, zonder registratie).
 - Raakt ze het publiceren of teruglezen op de chain: `scripts/agent/e2e-live.mjs` (ACK `RUN_VRSCTEST_LIVE_REHEARSAL`), een
   echte testronde op de test-ID, met onafhankelijke controle. Kost ±0,02 VRSCTEST van de test-ID en ±20–40 minuten.
 - Wallet-tests met Verus Mobile zelf doet een mens, en alleen als de proef hierboven het niet kan bewijzen:

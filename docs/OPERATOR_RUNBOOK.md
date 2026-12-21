@@ -362,6 +362,90 @@ reveal matches the commitment). `incomplete` is normal until the reveal is
 confirmed; `unavailable` means the RPC could not be read and proves nothing. See
 [`INDEPENDENT_VERIFIER.md`](./INDEPENDENT_VERIFIER.md).
 
+## 10. Free names: provisioning (phase 9-B)
+
+A player without a VerusID opens `/name`, chooses who may recover the new identity (only
+themselves, or `Arcade@`), and scans the QR code with Verus Mobile ("Request VerusID"). The
+wallet sends the chosen name and its own R-address, signed, to the server's webhook. The
+server checks the signature, the QR code, the name rules and whether the name is still free,
+keeps one open request per name and per wallet address, and answers on behalf of `Arcade@`
+("pending", or "failed" with a reason that Mobile shows). **The server never registers.**
+Registering is an operator step, one name at a time, after explicit approval of that name.
+
+Only native testnet names (`name.VRSCTEST@`): VRSCTEST has disabled currencies
+(`disabledefi`), so `name.Arcade@` has to wait. Names use lowercase letters, digits and single
+dashes, 3 to 24 characters, start with a letter, and never contain `arcade`.
+
+Recovery choice: "only me" gives the identity itself as revocation and recovery authority.
+"Arcade@ may help me" sets both to `Arcade@`; the daemon only recovers a revoked identity, so
+recovery alone would not help someone who lost their keys.
+
+### Funds address
+
+The VRSCTEST wallet may be shared with other projects. Registrations are paid **only** from
+one dedicated funds address in that wallet, never with a wildcard (`*`, `R*`, `i*`) and never
+from the operator identity (its coins pay the nightly cycle).
+
+```bash
+node scripts/operator/provision.mjs funds   # address and balance (read-only)
+VERUS_OPERATOR_ACK=CREATE_VRSCTEST_PROVISIONING_FUNDS node scripts/operator/provision.mjs funds-create
+```
+
+`funds-create` makes a new address in the wallet and stores it in
+`server/data/provisioning-funds.json` (or set `ARCADE_PROVISIONING_FUNDS`). A human sends
+coins there. A name costs 80 VRSCTEST with `Arcade@` as referrer; 20 of it goes to `Arcade@`
+(and 20 to each referrer above it, at most three levels). The address needs at least 80.02.
+
+### Approve and register
+
+```bash
+node scripts/operator/provision.mjs list            # requests waiting for approval
+node scripts/operator/provision.mjs show <request>
+VERUS_OPERATOR_ACK=REGISTER_VRSCTEST_IDENTITY node scripts/operator/provision.mjs approve <request>
+VERUS_OPERATOR_ACK=REGISTER_VRSCTEST_IDENTITY node scripts/operator/provision.mjs reconcile [<request>]
+VERUS_OPERATOR_ACK=REJECT_VRSCTEST_IDENTITY_REQUEST node scripts/operator/provision.mjs reject <request> <reason...>
+```
+
+`approve` (and `reconcile` afterwards):
+
+1. **Name commitment**: `registernamecommitment` with the funds address as control address
+   and source, and `Arcade@` as referrer. The daemon broadcasts it itself (about 0.0001).
+   The salt is stored but never printed.
+2. After one confirmation, **`registeridentity` with `returntx`**: the daemon builds and
+   signs the registration without sending it.
+3. **Check before broadcasting.** Only what a normal registration contains passes:
+   - one identity output: the requested name, parent VRSCTEST, the player's address as the only
+     primary address, one signature, recovery as chosen, no content;
+   - one reservation output with `Arcade@` as referrer;
+   - 20 VRSCTEST to `Arcade@` (plus at most two referrers above it);
+   - change only to the funds address;
+   - inputs: the commitment output exactly once, everything else from the funds address
+     (the commitment's own change is usually spent as well);
+   - at most 80.01 VRSCTEST in total.
+
+   Any difference: nothing is broadcast and the request stays `committed`.
+4. Broadcast, then wait until the registration itself is in a block (`getidentity` can show
+   a pending identity from the mempool). Then `complete`; Verus Mobile notices within a minute
+   ("Link VerusID … is ready") and the player logs in with the new name.
+
+Exit code 0 = done, 3 = still waiting for a block (run `reconcile` later), 1 = blocked.
+Not while the nightly cycle runs (`server/data/daily-cycle.lock`).
+
+- `FUNDS_INSUFFICIENT` / `NO_FUNDS_ADDRESS`: nothing was sent; fund or configure the address.
+- `REGISTRATION_CHECK_FAILED`: nothing was broadcast. Build the registration with `returntx`
+  and compare it with the rules above before changing anything.
+- An expired commitment or registration (not mined within about 20 blocks) is detected by
+  `reconcile`; the same commitment is reused.
+- A name that someone else registered in the meantime ends as `failed` (name taken); the
+  player sees the reason.
+- `reject` only works before anything was broadcast.
+
+Testing: `scripts/agent/e2e-local.mjs` requests a name the way Verus Mobile does, against a
+local server (nothing is registered). `scripts/agent/provision-live.mjs request <name>` does
+the same against the running server, with a new key placed straight into the daemon wallet;
+registering it afterwards costs 80 VRSCTEST and needs approval like any other name.
+`provision-live.mjs check <request>` shows what Mobile and the chain see.
+
 ## Network fee (Verus 1.3)
 
 Since Verus 1.3 every node rejects an identity update without a fee

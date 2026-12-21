@@ -19,6 +19,7 @@ import { canonicalLoginPrincipal } from './login-principal.mjs';
 import { createSessionToken } from './session-store.mjs';
 import { createLoginReturnHandler, walletReturnPage } from './wallet-return.mjs';
 import { createLoginBinding } from './login-binding.mjs';
+import { createProvisioningRouter } from './provisioning-router.mjs';
 
 const runtime = loadConfig();
 const confOverrides = { [runtime.network]: runtime.confPath };
@@ -32,7 +33,7 @@ const LOGIN_RETURN_PATH = '/verus/login-return';
 const WALLET_RETURN_PATH = '/verus/wallet-return';
 
 /** Build the Express app with /verus (auth) and /api (game) mounted. */
-export function makeArcadeApp({ dailyService = null, attemptSignatureService = null, playerPublicationService = null, attestationService = null, gameManifestService = null } = {}) {
+export function makeArcadeApp({ dailyService = null, attemptSignatureService = null, playerPublicationService = null, attestationService = null, gameManifestService = null, provisioningService = null } = {}) {
   const app = express();
 
   // Landingspagina voor de browser op de telefoon na een wallet-actie
@@ -85,6 +86,8 @@ export function makeArcadeApp({ dailyService = null, attemptSignatureService = n
   );
 
   app.use('/api', gameRouter);
+  // Fase 9-B: "kies je naam" (vóór de Daily-router: eigen JSON-grens, geen sessie).
+  if (provisioningService) app.use('/api/v1/provisioning', createProvisioningRouter({ provisioningService }));
   if (dailyService) {
     app.use(
       '/api/v1',

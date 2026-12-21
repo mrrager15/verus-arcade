@@ -6,7 +6,9 @@
  * Start een eigen server (alleen 127.0.0.1) op een tijdelijke database, maakt een
  * testronde per game en laat de automatische testspeler (`arcade-storage-poc@`) alles
  * doen wat een speler met Verus Mobile doet: inloggen, spelen, tekenen, zijn zetten
- * verzegelen, en na de ronde resultaat en attestatie in zijn ID zetten.
+ * verzegelen, en na de ronde resultaat en attestatie in zijn ID zetten. Daarna vraagt een
+ * nieuwe speler (wegwerpsleutel) een naam aan zoals Verus Mobile ("kies je naam"); er
+ * wordt niets geregistreerd.
  *
  * Echt: de app-code, de handtekeningen (daemon en service-sleutel), het bouwen en
  * versleutelen van de transacties, en alle controles door de server.
@@ -53,6 +55,8 @@ const { roundKeyFromSalt } = await import('../../shared/round-key.mjs');
 const { readMobileRecord } = await import('../../shared/verus-decrypt.mjs');
 const { TestPlayer } = await import('./test-player.mjs');
 const { TestWallet } = await import('./test-wallet.mjs');
+const { checkReplyLikeMobile, readProvisioningQr, submitNameLikeMobile, throwawayKey } = await import('./test-provisioning.mjs');
+const { P, TESTNET_SYSTEM_ID, nativeHeight } = await import('../../server/verus/requests.mjs');
 
 const steps = [];
 let failed = false;
@@ -199,6 +203,59 @@ try {
       expect(late === 'ROUND_ALREADY_REVEALED', `late seal: ${late}`);
     });
   }
+
+  // Fase 9-B: een nieuwe speler zonder ID vraagt een naam aan. Er wordt niets geregistreerd.
+  const verus = services.provisioningService.verus;
+  const newPlayer = { name: `e2e-${randomBytes(4).toString('hex')}`, key: throwawayKey() };
+  await step('kies je naam: QR zoals Verus Mobile hem leest', async () => {
+    const made = await player.api('/api/v1/provisioning/requests', { method: 'POST', body: { recovery: 'arcade' } });
+    const qr = readProvisioningQr(made.walletUri);
+    expect(qr.signerId === REAL_OPERATOR.iAddress && qr.challengeId === made.requestId, 'the QR is not from Arcade@ or has another ID');
+    expect(qr.webhookUrl === `${ORIGIN}/api/v1/provisioning/webhook`, `webhook ${qr.webhookUrl}`);
+    expect(qr.systemId === TESTNET_SYSTEM_ID && qr.parentId === TESTNET_SYSTEM_ID, 'not for native VRSCTEST names');
+    expect(qr.noLogin, 'the QR should not ask for a login answer');
+    const height = nativeHeight(qr.request.signature.signatureAsVch);
+    const { historical } = await verus.loadIdentity({ identityId: qr.signerId, signingHeight: height });
+    expect(await verus.client.verifyGenericRequest(qr.request, historical, TESTNET_SYSTEM_ID, await verus.blockTime(height)), 'the QR signature does not verify');
+    Object.assign(newPlayer, { qr, requestId: made.requestId });
+    return `${made.walletUri.length} tekens`;
+  });
+  await step('kies je naam: aanvraag aangenomen, antwoord getekend door Arcade@', async () => {
+    const sent = await submitNameLikeMobile({ qr: newPlayer.qr, name: newPlayer.name, key: newPlayer.key });
+    expect(sent.status === 200, `HTTP ${sent.status} ${JSON.stringify(sent.json)}`);
+    const reply = await checkReplyLikeMobile({ client: verus.client, qr: newPlayer.qr, name: newPlayer.name, json: sent.json });
+    expect(reply.state === 'pending' && reply.identityAddress === P.toIAddress(`${newPlayer.name}.VRSCTEST@`), JSON.stringify(reply));
+    const view = await player.api(`/api/v1/provisioning/requests/${newPlayer.requestId}`);
+    expect(view.status === 'requested' && view.recovery === 'arcade' && view.primaryAddress === newPlayer.key.address, JSON.stringify(view));
+    expect(view.fullyQualifiedName === `${newPlayer.name}.VRSCTEST@` && view.walletUri === null, 'the site shows something else');
+    Object.assign(newPlayer, { infoUri: reply.infoUri });
+    return view.fullyQualifiedName;
+  });
+  await step('kies je naam: zelfde aanvraag nog eens en de info-URI geven dezelfde stand', async () => {
+    const again = await submitNameLikeMobile({ qr: newPlayer.qr, name: newPlayer.name, key: newPlayer.key });
+    expect((await checkReplyLikeMobile({ client: verus.client, qr: newPlayer.qr, name: newPlayer.name, json: again.json })).state === 'pending', 'second answer differs');
+    const info = await (await fetch(newPlayer.infoUri)).json();
+    expect((await checkReplyLikeMobile({ client: verus.client, qr: newPlayer.qr, name: newPlayer.name, json: info })).state === 'pending', 'info URI differs');
+    const otherName = await submitNameLikeMobile({ qr: newPlayer.qr, name: `${newPlayer.name}x`, key: newPlayer.key });
+    const refused = await checkReplyLikeMobile({ client: verus.client, qr: newPlayer.qr, name: `${newPlayer.name}x`, json: otherName.json });
+    expect(refused.state === 'failed' && /already used/.test(refused.errorDesc), JSON.stringify(refused));
+  });
+  await step('kies je naam: bezette of foute naam geweigerd met de reden; QR blijft bruikbaar', async () => {
+    const made = await player.api('/api/v1/provisioning/requests', { method: 'POST', body: { recovery: 'self' } });
+    const qr = readProvisioningQr(made.walletUri);
+    const key = throwawayKey();
+    for (const [name, reason] of [['mrrager', /already taken/], ['Hoofdletter', /lowercase/], [newPlayer.name, /already asked for this name/]]) {
+      const sent = await submitNameLikeMobile({ qr, name, key });
+      const reply = await checkReplyLikeMobile({ client: verus.client, qr, name, json: sent.json });
+      expect(reply.state === 'failed' && reason.test(reply.errorDesc ?? ''), `${name}: ${JSON.stringify(reply)}`);
+    }
+    const sameWallet = await submitNameLikeMobile({ qr, name: `${newPlayer.name}y`, key: newPlayer.key });
+    expect(/already asked for a name/.test((await checkReplyLikeMobile({ client: verus.client, qr, name: `${newPlayer.name}y`, json: sameWallet.json })).errorDesc ?? ''), 'one wallet got two names');
+    const tampered = await fetch(qr.webhookUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(await submitNameLikeMobile({ qr, name: 'goed', key, fetchImpl: async () => ({ status: 0, json: async () => ({}) }) })).submitted, signing_address: throwawayKey().address }) });
+    expect(tampered.status === 400, `forged signature got HTTP ${tampered.status}`);
+    const view = await player.api(`/api/v1/provisioning/requests/${made.requestId}`);
+    expect(view.status === 'open' && view.recovery === 'self', JSON.stringify(view));
+  });
 } finally {
   await new Promise((resolve) => { server.close(resolve); server.closeAllConnections?.(); });
   services.close();

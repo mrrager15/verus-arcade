@@ -7,9 +7,12 @@ import { DailyService } from './daily-service.mjs';
 import { PlayerPublicationService } from './player-publication-service.mjs';
 import { AttestationService } from './attestation-service.mjs';
 import { GameManifestService } from './game-manifest-service.mjs';
+import { ProvisioningService } from './provisioning-service.mjs';
+import { ProvisioningRepository } from './db/provisioning-repository.mjs';
 import { migrate } from './db/migrate.mjs';
 import { ArcadeRepository } from './db/repository.mjs';
-import { createVerusRequestsFromEnv } from './verus/requests.mjs';
+import { VerusRequestError, createVerusRequestsFromEnv, parseConf } from './verus/requests.mjs';
+import { VerusRpcClient } from './verus/rpc-client.mjs';
 
 /**
  * Bouwt de wallet-request-laag (fase 1+) uit de omgeving. Geeft null als de
@@ -42,6 +45,47 @@ export function createPlayerPublicationService({ repository, runtime, env = proc
   return options ? new PlayerPublicationService(options) : null;
 }
 
+/**
+ * Fase 9-B: bestaat deze ID al op de chain? Via onze eigen RPC-client, want alleen
+ * die onderscheidt "niet gevonden" (-5) van een storing. Een storing is nooit "vrij".
+ */
+function identityExistsFromEnv({ runtime, env }) {
+  let call;
+  if (env.VERUS_RPC_URL) {
+    // Publieke RPC zonder inlog: de fout staat gewoon in het JSON-antwoord.
+    call = async (method, params) => {
+      const reply = await (await fetch(env.VERUS_RPC_URL, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ jsonrpc: '1.0', id: 1, method, params }) })).json();
+      if (reply?.error) throw Object.assign(new Error('RPC error'), { code: reply.error.code });
+      return reply?.result;
+    };
+  } else {
+    const conf = parseConf(fs.readFileSync(runtime.confPath, 'utf8'));
+    const client = new VerusRpcClient({ url: `http://${conf.rpchost ?? '127.0.0.1'}:${conf.rpcport}`, username: conf.rpcuser, password: conf.rpcpassword });
+    call = (method, params) => client.call(method, params);
+  }
+  return async (identityAddress) => {
+    try {
+      const reply = await call('getidentity', [identityAddress]);
+      return reply?.identity?.identityaddress === identityAddress;
+    } catch (error) {
+      if (error?.code === -5) return false;
+      throw new VerusRequestError('CHAIN_UNAVAILABLE', 'The chain service could not say whether this name exists.');
+    }
+  };
+}
+
+/** Fase 9-B: "kies je naam"; zelfde schakelaars als de andere wallet-verzoeken. */
+export function createProvisioningService({ repository, database, runtime, env = process.env, playerPublicationService = null }) {
+  const options = walletRequestOptions({ repository, runtime, env });
+  if (!options) return null;
+  return new ProvisioningService({
+    store: new ProvisioningRepository(database),
+    verus: playerPublicationService?.verus ?? options.verusRequests,
+    origin: options.origin,
+    identityExists: identityExistsFromEnv({ runtime, env }),
+  });
+}
+
 export function createRuntimeServices({
   databasePath = process.env.ARCADE_DATABASE_PATH ??
     path.resolve('server', 'data', 'arcade.sqlite'),
@@ -66,6 +110,9 @@ export function createRuntimeServices({
   // Fase 8: manifesten van games (zelfde wallet-laag).
   const manifestOptions = runtime ? walletRequestOptions({ repository, runtime, env }) : null;
   const gameManifestService = manifestOptions ? new GameManifestService(manifestOptions) : null;
+  const provisioningService = runtime
+    ? createProvisioningService({ repository, database, runtime, env, playerPublicationService })
+    : null;
   return {
     database,
     repository,
@@ -74,6 +121,7 @@ export function createRuntimeServices({
     playerPublicationService,
     attestationService,
     gameManifestService,
+    provisioningService,
     close() {
       database.close();
     },

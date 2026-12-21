@@ -19,7 +19,7 @@ const notFound = () => Object.assign(new Error('not found'), { code: -5 });
  * Nagebootste VRSCTEST-daemon: reservering, registratie met returntx, uitzenden, blokken.
  * `tamper(decoded)` mag de gebouwde registratie veranderen, zoals een fout in de daemon of in ons.
  */
-function fakeDaemon({ funds = 100, tamper = (d) => d } = {}) {
+function fakeDaemon({ funds = 100, tamper = (d) => d, identityFromMempool = false } = {}) {
   const calls = [];
   const txs = new Map();
   const identities = new Map();
@@ -99,6 +99,7 @@ function fakeDaemon({ funds = 100, tamper = (d) => d } = {}) {
         const tx = { confirmations: 0, expiryheight: daemon.lastBuilt.decoded.expiryheight, vout: daemon.lastBuilt.decoded.vout };
         txs.set(txid, tx);
         pendingRegistration = { tx, identity: daemon.lastBuilt.identity };
+        if (identityFromMempool) identities.set(daemon.lastBuilt.identity.identityaddress, { identity: daemon.lastBuilt.identity, blockheight: tip + 1, status: 'active' });
         return txid;
       }
       throw new Error(`unexpected RPC ${method}`);
@@ -107,11 +108,11 @@ function fakeDaemon({ funds = 100, tamper = (d) => d } = {}) {
   return daemon;
 }
 
-function setup({ recovery = 'self', name = 'nieuwe-speler', funds, tamper, fundsAddress = FUNDS, blocksPerWait = 1 } = {}) {
+function setup({ recovery = 'self', name = 'nieuwe-speler', funds, tamper, fundsAddress = FUNDS, blocksPerWait = 1, identityFromMempool = false } = {}) {
   const database = new DatabaseSync(':memory:');
   migrate(database);
   const store = new ProvisioningRepository(database);
-  const daemon = fakeDaemon({ funds, tamper });
+  const daemon = fakeDaemon({ funds, tamper, identityFromMempool });
   let clock = Date.UTC(2026, 11, 21, 10);
   store.createOpen({ requestId: 'iAcDcBdNwFffsRV67GgLEZDq33YTZy3FoA', requestHex: '00', walletUri: 'verus://x', recovery, createdAtMs: clock, expiresAtMs: clock + 1_800_000 });
   store.markRequested({ requestId: 'iAcDcBdNwFffsRV67GgLEZDq33YTZy3FoA', name, identityAddress: nativeIdentityAddress(name), primaryAddress: PLAYER, walletRequestJson: '{}', now: clock });
@@ -251,4 +252,17 @@ test('weigeren kan alleen vóór er iets uitgezonden is', async () => {
   second.registrar.approve(second.requestId);
   await second.registrar.advance(second.requestId, { maxWaitMs: 0 });
   assert.throws(() => second.registrar.reject(second.requestId, 'te laat'), { code: 'PROVISIONING_STATE_CONFLICT' });
+});
+
+test('een ID die de daemon al uit de mempool toont, is pas klaar na een blok', async () => {
+  const { daemon, registrar, requestId, store } = setup({ blocksPerWait: 0, identityFromMempool: true });
+  registrar.approve(requestId);
+  await registrar.advance(requestId, { maxWaitMs: 0 });
+  daemon.mine();
+  const sent = await registrar.advance(requestId, { maxWaitMs: 0 });
+  assert.equal(sent.row.status, 'registered', 'not complete while the registration is unconfirmed');
+  assert.equal(store.get(requestId).status, 'registered');
+  daemon.mine();
+  const done = await registrar.advance(requestId, { maxWaitMs: 0 });
+  assert.equal(done.outcome, 'complete');
 });

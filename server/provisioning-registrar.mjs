@@ -283,7 +283,10 @@ export class ProvisioningRegistrar {
         this.store.transition(row.requestId, 'registered', 'failed', { errorKey: PROVISIONING_ERROR_KEYS.nameTaken, errorDesc: 'This name was taken by someone else.' }, this.now());
         return { action: 'confirm', taken: true };
       }
-      this.store.transition(row.requestId, 'registered', 'complete', { registeredHeight: onChain.blockheight ?? null, completedAtMs: this.now() }, this.now());
+      // Pas klaar als de registratie zelf in een blok staat: getidentity kan ook wat in de mempool zit tonen.
+      const registration = await this.#transaction(row.registrationTxid);
+      if (!(registration?.confirmations >= 1)) return null;
+      this.store.transition(row.requestId, 'registered', 'complete', { registeredHeight: registration.height ?? onChain.blockheight ?? null, completedAtMs: this.now() }, this.now());
       this.log(`klaar: ${row.name}.VRSCTEST@ (${row.identityAddress})`);
       return { action: 'confirm', height: onChain.blockheight ?? null };
     }

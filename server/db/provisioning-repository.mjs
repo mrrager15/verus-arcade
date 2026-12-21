@@ -92,6 +92,41 @@ export class ProvisioningRepository {
   }
 
   /**
+   * Stap 2: één overgang van `from` naar `to`, met extra kolommen. Weigert als de
+   * rij niet (meer) in `from` staat, zodat twee processen niet dezelfde stap doen.
+   * @param {string} requestId
+   * @param {string|string[]} from
+   * @param {'approved'|'committed'|'registered'|'complete'|'failed'} to
+   * @param {{ approvedAtMs?: number, commitmentJson?: string, commitmentTxid?: string|null, registrationTxid?: string|null,
+   *           registeredHeight?: number, completedAtMs?: number, errorKey?: string|null, errorDesc?: string|null }} fields
+   * @param {number} now
+   */
+  transition(requestId, from, to, fields, now) {
+    const allowed = Array.isArray(from) ? from : [from];
+    const columns = {
+      approvedAtMs: 'approved_at_ms', commitmentJson: 'commitment_json', commitmentTxid: 'commitment_txid',
+      registrationTxid: 'registration_txid', registeredHeight: 'registered_height', completedAtMs: 'completed_at_ms',
+      errorKey: 'error_key', errorDesc: 'error_desc',
+    };
+    const sets = ['status = ?', 'updated_at_ms = ?'];
+    const values = [to, now];
+    for (const [key, value] of Object.entries(fields)) {
+      if (!Object.hasOwn(columns, key)) throw new Error(`Unknown provisioning field ${key}`);
+      sets.push(`${columns[key]} = ?`);
+      values.push(value ?? null);
+    }
+    return inImmediateTransaction(this.database, () => {
+      const row = this.get(requestId);
+      if (!row) throw new RepositoryConflictError('PROVISIONING_NOT_FOUND', 'Unknown provisioning request');
+      if (!allowed.includes(row.status)) {
+        throw new RepositoryConflictError('PROVISIONING_STATE_CONFLICT', `Request is ${row.status}, expected ${allowed.join(' or ')}`);
+      }
+      this.database.prepare(`UPDATE provisioning_requests SET ${sets.join(', ')} WHERE request_id = ?`).run(...values, requestId);
+      return this.get(requestId);
+    });
+  }
+
+  /**
    * Open → requested. Weigert met een RepositoryConflictError als de QR niet meer
    * open is, of als de naam of het R-adres al een lopende aanvraag heeft.
    */

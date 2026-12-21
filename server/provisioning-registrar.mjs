@@ -60,7 +60,7 @@ const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === 
 
 /**
  * Kijkt de registratie na vóór ze uitgezonden wordt. Gooit bij elke afwijking.
- * @param {{ decoded: object, prevouts: Array<{ value: number, addresses: string[] }>, row: object,
+ * @param {{ decoded: object, prevouts: Array<{ value: number, addresses: string[], commitment?: boolean }>, row: object,
  *           fundsAddress: string, arcadeId: string, commitmentTxid: string }} input
  * @returns {{ costSats: number, referralSats: number, expiryHeight: number|null }}
  */
@@ -68,7 +68,12 @@ export function checkRegistrationTransaction({ decoded, prevouts, row, fundsAddr
   const fail = (message) => { throw new ProvisioningBlockedError('REGISTRATION_CHECK_FAILED', message); };
   if (!decoded || !Array.isArray(decoded.vin) || !Array.isArray(decoded.vout)) fail('Not a decoded transaction');
   if (prevouts.length !== decoded.vin.length) fail('Missing input values');
-  if (decoded.vin.filter((input) => input.txid === commitmentTxid).length !== 1) fail('The registration must spend the name commitment exactly once');
+  // Precies één invoer is de reserveringsuitvoer zelf (`commitmenthash`). Het wisselgeld van de
+  // reservering komt uit dezelfde transactie en wordt vaak meteen mee besteed (zo ook bij de
+  // registratie van mrrager.VRSCTEST@); dat mag, zolang het van het betaaladres komt.
+  const commitmentInputs = decoded.vin.filter((input, index) => input.txid === commitmentTxid && prevouts[index]?.commitment === true);
+  if (commitmentInputs.length !== 1) fail('The registration must spend the name commitment exactly once');
+  if (prevouts.some((prevout, index) => prevout.commitment === true && decoded.vin[index].txid !== commitmentTxid)) fail('The registration spends another name commitment');
   let inputSats = 0;
   for (const prevout of prevouts) {
     if (!sameList(prevout.addresses, [fundsAddress])) fail(`An input comes from another address than the funds address: ${JSON.stringify(prevout.addresses)}`);
@@ -255,7 +260,7 @@ export class ProvisioningRegistrar {
       const previous = await this.#transaction(input.txid);
       const out = previous?.vout?.[input.vout];
       if (!out) throw new ProvisioningBlockedError('REGISTRATION_CHECK_FAILED', `Input ${input.txid}:${input.vout} is unknown`);
-      prevouts.push({ value: out.value, addresses: out.scriptPubKey?.addresses ?? [] });
+      prevouts.push({ value: out.value, addresses: out.scriptPubKey?.addresses ?? [], commitment: Boolean(out.scriptPubKey?.commitmenthash) });
     }
     const checked = checkRegistrationTransaction({ decoded, prevouts, row, fundsAddress: this.fundsAddress, arcadeId: this.arcadeId, commitmentTxid: row.commitmentTxid });
     const txid = await this.rpc('sendrawtransaction', [hex]);

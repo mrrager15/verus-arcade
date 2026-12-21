@@ -25,8 +25,6 @@ function fakeDaemon({ funds = 100, tamper = (d) => d } = {}) {
   const identities = new Map();
   let tip = 1_369_800;
   let counter = 0;
-  const fundTx = hex(++counter);
-  txs.set(fundTx, { confirmations: 50, vout: [{ value: funds, scriptPubKey: { addresses: [FUNDS] } }] });
   let pendingRegistration = null;
   const daemon = {
     calls,
@@ -63,7 +61,8 @@ function fakeDaemon({ funds = 100, tamper = (d) => d } = {}) {
         assert.equal(control, FUNDS);
         assert.equal(source, FUNDS);
         const txid = hex(++counter);
-        txs.set(txid, { confirmations: 0, expiryheight: tip + 20, vout: [{ value: 0, scriptPubKey: { addresses: [control] } }] });
+        // Zoals de echte daemon (21 dec): uitvoer 0 = reservering (commitmenthash), 1 = wisselgeld naar de bron.
+        txs.set(txid, { confirmations: 0, expiryheight: tip + 20, vout: [{ value: 0, scriptPubKey: { type: 'cryptocondition', addresses: [control], commitmenthash: {} } }, { value: funds - 0.0001, scriptPubKey: { type: 'pubkeyhash', addresses: [source] } }] });
         return { txid, namereservation: { version: 1, name, parent: '', salt: 'aa'.repeat(32), referral, nameid: nativeIdentityAddress(name) } };
       }
       if (method === 'registeridentity') {
@@ -81,12 +80,13 @@ function fakeDaemon({ funds = 100, tamper = (d) => d } = {}) {
         };
         const decoded = {
           expiryheight: tip + 20,
-          vin: [{ txid: registration.txid, vout: 0 }, { txid: fundTx, vout: 0 }],
+          // Zoals de echte daemon: de reservering én haar wisselgeld (zelfde transactie).
+          vin: [{ txid: registration.txid, vout: 0 }, { txid: registration.txid, vout: 1 }],
           vout: [
             { n: 0, value: 0, scriptPubKey: { type: 'cryptocondition', addresses: [identityaddress], identityprimary: identity } },
             { n: 1, value: 0, scriptPubKey: { type: 'cryptocondition', addresses: [identityaddress], identityreservation: { ...registration.namereservation } } },
             { n: 2, value: 20, scriptPubKey: { type: 'cryptocondition', addresses: [ARCADE] } },
-            { n: 3, value: funds - 80 - 0.0001, scriptPubKey: { type: 'pubkeyhash', addresses: [FUNDS] } },
+            { n: 3, value: funds - 0.0001 - 80 - 0.0001, scriptPubKey: { type: 'pubkeyhash', addresses: [FUNDS] } },
           ],
         };
         const built = tamper(structuredClone(decoded));
@@ -167,7 +167,8 @@ test('een afwijkende registratie wordt nooit uitgezonden', async () => {
     'geen aanbrenger': (d) => { d.vout.splice(2, 1); return d; },
     'aanbrenger iemand anders': (d) => { d.vout[2].scriptPubKey.addresses = ['i46DSxQV6VwA6xZYvcVrAdENrZCVi3Gc8g']; return d; },
     'reservering zonder aanbrenger': (d) => { d.vout[1].scriptPubKey.identityreservation.referral = ''; return d; },
-    'reservering niet gebruikt': (d) => { d.vin[0].txid = hex(999); return d; },
+    'reservering niet gebruikt': (d) => { d.vin.splice(0, 1); return d; },
+    'reservering twee keer': (d) => { d.vin.push({ txid: d.vin[0].txid, vout: 0 }); return d; },
   };
   for (const [label, tamper] of Object.entries(cases)) {
     const { store, daemon, registrar, requestId } = setup({ tamper });
@@ -182,7 +183,7 @@ test('geld van een ander adres dan het betaaladres wordt geweigerd', () => {
   const row = { name: 'x-speler', identityAddress: nativeIdentityAddress('x-speler'), primaryAddress: PLAYER, recovery: 'self' };
   assert.throws(() => checkRegistrationTransaction({
     decoded: { vin: [{ txid: hex(1), vout: 0 }, { txid: hex(2), vout: 0 }], vout: [] },
-    prevouts: [{ value: 0, addresses: [FUNDS] }, { value: 100, addresses: [OTHER] }],
+    prevouts: [{ value: 0, addresses: [FUNDS], commitment: true }, { value: 100, addresses: [OTHER] }],
     row, fundsAddress: FUNDS, arcadeId: ARCADE, commitmentTxid: hex(1),
   }), { code: 'REGISTRATION_CHECK_FAILED', message: /another address/ });
 });

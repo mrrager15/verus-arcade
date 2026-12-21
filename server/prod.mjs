@@ -15,13 +15,9 @@ import { createRuntimeServices } from './runtime-services.mjs';
 
 const PORT = config.runtime.productionPort;
 const services = createRuntimeServices({ runtime: config.runtime });
-const app = makeArcadeApp({
-  dailyService: services.dailyService,
-  attemptSignatureService: services.attemptSignatureService,
-  playerPublicationService: services.playerPublicationService,
-  attestationService: services.attestationService,
-  gameManifestService: services.gameManifestService,
-});
+// Alle diensten in één keer, zoals de proeven (e2e-local) het doen: een nieuwe
+// dienst kan zo niet ontbreken in de echte server terwijl de proef groen is.
+const app = makeArcadeApp(services);
 console.log(
   services.attemptSignatureService
     ? '[arcade] wallet sign requests: enabled'

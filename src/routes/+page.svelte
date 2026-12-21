@@ -287,6 +287,7 @@
 			{:else if status === 'idle'}
 				<button class="login" onclick={login}>Login with VerusID</button>
 				<p class="muted">VRSCTEST only. Login is off-chain and free.</p>
+				<a class="text-button" href="/name">No VerusID yet? Get a free name</a>
 			{:else if status === 'waiting'}
 				{#if qrDataUrl}
 					<img class="qr" src={qrDataUrl} alt="VerusID login QR code" />

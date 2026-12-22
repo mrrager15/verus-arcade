@@ -15,10 +15,17 @@ import { COIN, VRSCTEST_SYSTEM_ID, check, sats } from './config.mjs';
 
 /** Gedolven munten zijn pas na 100 blokken te besteden; ruim genomen voor alle invoer. */
 export const MIN_FUNDING_CONFIRMATIONS = 101;
-export const GIFT_FUNDING_FEE_SATS = 10_000;
-/** Hoogstens wat een cadeau mag krijgen, en wat de fee van de geldtransactie mag zijn. */
+/** Hoogstens wat een cadeau mag krijgen, en wat de fee van de geldtransactie mag zijn (0,01, zoals elders). */
 export const MAX_GIFT_FUNDING_SATS = 100_000_000;
-export const MAX_GIFT_FUNDING_FEE_SATS = 100_000;
+export const MAX_GIFT_FUNDING_FEE_SATS = 1_000_000;
+
+/**
+ * De fee die de daemon eist: 0,0001 per eenheid; één eenheid dekt drie uitvoeren, elke uitvoer
+ * daarboven kost er één bij (zoals Mobile ze berekent, funding.js `authorizationFee`; op 22 dec
+ * weigerde de daemon 0,0001 voor zes uitvoeren met "insufficient fee"). Met één eenheid marge.
+ * @param {number} outputCount
+ */
+export const giftFundingFeeSats = (outputCount) => 10_000 * (2 + Math.max(0, outputCount - 3));
 
 const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
 const toCoins = (value) => Number((value / COIN).toFixed(8));
@@ -28,7 +35,7 @@ const toCoins = (value) => Number((value / COIN).toFixed(8));
  * @param {{ utxos: any[], fundsAddress: string, gifts: Array<{ address: string, sats: number }>, tipHeight: number, feeSats?: number }} input
  *        utxos = `getaddressutxos {addresses:[fundsAddress]}`
  */
-export function buildGiftFunding({ utxos, fundsAddress, gifts, tipHeight, feeSats = GIFT_FUNDING_FEE_SATS }) {
+export function buildGiftFunding({ utxos, fundsAddress, gifts, tipHeight, feeSats = giftFundingFeeSats(gifts.length + 1) }) {
   check(gifts.length >= 1, 'NO_GIFTS', 'Nothing to fund');
   check(new Set(gifts.map((g) => g.address)).size === gifts.length && !gifts.some((g) => g.address === fundsAddress), 'INVALID_GIFTS', 'Gift addresses must be distinct and differ from the funds address');
   for (const g of gifts) check(Number.isSafeInteger(g.sats) && g.sats > 0 && g.sats <= MAX_GIFT_FUNDING_SATS, 'INVALID_GIFT_AMOUNT', `Unexpected amount for ${g.address}`);

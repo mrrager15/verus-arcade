@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildGiftFunding, checkGiftFunding, MIN_FUNDING_CONFIRMATIONS } from './gift-funding.mjs';
+import { buildGiftFunding, checkGiftFunding, giftFundingFeeSats, MIN_FUNDING_CONFIRMATIONS } from './gift-funding.mjs';
 
 const FUNDS = 'RY5NisSCqYwBeicK1bVvvLCYAQkmvj2JHJ';
 const OTHER = 'RPF3kWdJ5LW2B9v4nddcTRiRfv6ZvudmVs';
@@ -22,8 +22,10 @@ test('cadeaugeld bouwen: alleen rijpe, gewone munten van het betaaladres; wissel
   ];
   const built = buildGiftFunding({ utxos, fundsAddress: FUNDS, gifts, tipHeight: TIP });
   assert.deepEqual(built.inputs, [{ txid: 'cc', vout: 0 }, { txid: 'aa', vout: 0 }]);
-  assert.deepEqual(built.outputs, { [G1]: 0.05, [G2]: 0.05, [FUNDS]: 0.0199 });
-  assert.equal(built.changeSats, 1_990_000);
+  assert.equal(built.feeSats, 20_000, 'drie uitvoeren: één eenheid + één marge');
+  assert.deepEqual(built.outputs, { [G1]: 0.05, [G2]: 0.05, [FUNDS]: 0.0198 });
+  assert.equal(built.changeSats, 1_980_000);
+  assert.equal(giftFundingFeeSats(6), 50_000, 'vijf cadeaus + wisselgeld: 0,0005');
   assert.throws(() => buildGiftFunding({ utxos: utxos.slice(0, 1), fundsAddress: FUNDS, gifts, tipHeight: TIP }), { code: 'NO_FUNDS' });
   assert.throws(() => buildGiftFunding({ utxos, fundsAddress: FUNDS, gifts: [...gifts, gifts[0]], tipHeight: TIP }), { code: 'INVALID_GIFTS' });
   assert.throws(() => buildGiftFunding({ utxos, fundsAddress: FUNDS, gifts: [{ address: FUNDS, sats: 1 }], tipHeight: TIP }), { code: 'INVALID_GIFTS' });
@@ -62,7 +64,7 @@ test('cadeaugeld nakijken: elke afwijking wordt geweigerd', () => {
   refuse((i) => { i.decoded.vout[2].scriptPubKey.addresses = [OTHER]; }, /neither a gift nor the funds address/);
   refuse((i) => { i.decoded.vout.splice(1, 1); i.decoded.vout[1].value += 0.05; }, /is not paid/);
   refuse((i) => { i.decoded.vout.push({ n: 3, value: 0.05, scriptPubKey: { type: 'pubkeyhash', addresses: [G1] } }); i.prevouts[0].value += 0.05; }, /paid twice/);
-  refuse((i) => { i.decoded.vout[2].value = 0.0099; }, /fee would be/);
+  refuse((i) => { i.decoded.vout[2].value = 0.0099; i.prevouts[0].value += 1; }, /fee would be/);
   refuse((i) => { i.decoded.vout[2].value = 0.02; }, /pays no fee/);
   refuse((i) => { i.decoded.vout[2].scriptPubKey = { type: 'cryptocondition', addresses: [FUNDS] }; }, /not a plain payment/);
 });

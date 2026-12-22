@@ -42,7 +42,9 @@ export async function findStorage({ rpc, userId, delegateId }) {
  * @param {{ rpc: (method: string, params?: any[]) => Promise<any>, id: string, keyId: string }} input
  */
 export async function storageValues({ rpc, id, keyId }) {
-  const result = await rpc('getidentity', [id]);
+  // getidentity toont alleen de inhoud van de laatste update (live gezien op 22 dec: na de schrijfactie
+  // van dag 2 stond dag 1 er niet meer in); getidentitycontent geeft de hele geschiedenis.
+  const result = await rpc('getidentitycontent', [id]);
   const values = result?.identity?.contentmultimap?.[keyId] ?? [];
   return { values: values.filter((v) => v && typeof v === 'object' && DATA_DESCRIPTOR_KEY in v), txid: result?.txid ?? null, blockheight: result?.blockheight ?? null };
 }

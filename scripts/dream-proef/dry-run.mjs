@@ -203,22 +203,35 @@ if (write) {
   });
 }
 
-await step('9. registratie U, S1 en S2 onder dudecoin: voorwaarden (niets gereserveerd of geregistreerd)', async () => {
+await step('9. registratie onder dudecoin: U, S1 en S2 zoals verwacht; voorwaarden op een vrije naam (niets gereserveerd of geregistreerd)', async () => {
   const currency = await pub.rpc('getcurrency', [DUDECOIN_ID]);
   const funds = await daemon.rpc('getaddressutxos', [{ addresses: [FUNDS_ADDRESS] }]);
   const fundsSats = funds.reduce((s, u) => s + u.satoshis, 0);
+  const lookup = (name) => pub.rpc('getidentity', [`${name}.dudecoin.VRSCTEST@`]).catch((e) => (e.code === -5 ? null : Promise.reject(e)));
+  // U met het R-adres van Simons Mobile-wallet (beslissing 14:29); S1 en S2 met U als autoriteit.
+  // Sinds 22 dec geregistreerd: dan moet het i-adres en het intrekrecht kloppen.
+  const player = expectedPlayerIdentity({ name: 'arcspeler', primary: 'RPF3kWdJ5LW2B9v4nddcTRiRfv6ZvudmVs' });
   const names = {};
   for (const name of ['arcspeler', 'arcproef1', 'arcproef2']) {
-    const existing = await pub.rpc('getidentity', [`${name}.dudecoin.VRSCTEST@`]).catch((e) => (e.code === -5 ? null : Promise.reject(e)));
-    checkRegistrationPreconditions({ currency, existing, fundsSats });
-    names[name] = 'vrij';
+    const expected = name === 'arcspeler' ? player : expectedStorageIdentity({ name, playerPrimary: player.primaryaddresses[0], playerId: player.identityaddress });
+    const existing = await lookup(name);
+    if (!existing) {
+      checkRegistrationPreconditions({ currency, existing, fundsSats });
+      names[name] = 'vrij';
+      continue;
+    }
+    const id = existing.identity;
+    if (id.identityaddress !== expected.identityaddress || id.revocationauthority !== expected.revocationauthority || id.recoveryauthority !== expected.recoveryauthority) {
+      throw new ProefError('MISMATCH', `${name} differs from the expected registration`);
+    }
+    names[name] = `geregistreerd (${id.identityaddress}, blok ${existing.blockheight})`;
   }
-  // U met het R-adres van Simons Mobile-wallet (beslissing 14:29); S1 met U als autoriteit.
-  const player = expectedPlayerIdentity({ name: 'arcspeler', primary: 'RPF3kWdJ5LW2B9v4nddcTRiRfv6ZvudmVs' });
-  const storage = expectedStorageIdentity({ name: 'arcproef1', playerPrimary: player.primaryaddresses[0], playerId: player.identityaddress });
+  // Voorwaarden van een registratie, op een naam die vrij hoort te zijn.
+  const spare = 'arcproefdroog';
+  checkRegistrationPreconditions({ currency, existing: await lookup(spare), fundsSats });
   return {
-    note: `arcspeler (${player.identityaddress}), arcproef1 en arcproef2 vrij; dudecoin fee ${currency.idregistrationfees}, opties ${currency.options}; betaaladres ${fundsSats / COIN}`,
-    names, playerExample: registrationIdentity(player), storageExample: registrationIdentity(storage),
+    note: `${Object.entries(names).map(([n, v]) => `${n} ${v.startsWith('vrij') ? 'vrij' : 'geregistreerd'}`).join(', ')}; ${spare} vrij; dudecoin fee ${currency.idregistrationfees}, opties ${currency.options}; betaaladres ${fundsSats / COIN}`,
+    names, playerExample: registrationIdentity(player),
   };
 });
 

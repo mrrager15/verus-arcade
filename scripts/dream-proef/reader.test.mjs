@@ -19,6 +19,7 @@ const S2 = 'iRDM52Uxpgcm57G9MP8DTmgKMdtWYN9tun';
 const OTHER = 'i9ARtCeKDBH84LvevYPoMxtZNxfts3c5SN';
 const day = '2026-12-23';
 const keyId = proefKeyId(day);
+const LATER_KEY = proefKeyId('2026-12-24');
 const channel = replyKeyFromSecret('77'.repeat(32));
 
 const identity = (id, primaries, revocation = U) => ({ identityaddress: id, name: id.slice(0, 6), primaryaddresses: primaries, revocationauthority: revocation, recoveryauthority: revocation, txout: { txid: '11'.repeat(32), voutnum: 0 } });
@@ -34,8 +35,9 @@ async function chain() {
   const MOVED = 'i7udJmFmxtZPk3FBPsBmnmtdrJheYpZJkP';
   const current = {
     [U]: identity(U, [U_KEY]),
-    [S1]: { ...identity(S1, [U_KEY, D_KEY]), contentmultimap: content[S1] },
-    [S2]: { ...identity(S2, [D_KEY, U_KEY]), contentmultimap: content[S2] },
+    // getidentity toont alleen de laatste update (hier: een latere dag); getidentitycontent alles.
+    [S1]: { ...identity(S1, [U_KEY, D_KEY]), contentmultimap: { [LATER_KEY]: [publicValue(new Uint8Array([1]))] } },
+    [S2]: { ...identity(S2, [D_KEY, U_KEY]), contentmultimap: { [LATER_KEY]: [publicValue(new Uint8Array([2]))] } },
     [OTHER]: identity(OTHER, [U_KEY]), // na "Remove app access": D staat er niet meer op
     [MOVED]: identity(MOVED, [U_KEY, D_KEY], OTHER), // intrekrecht intussen bij een ander
   };
@@ -45,6 +47,10 @@ async function chain() {
     if (method === 'getidentity' && params[0] === D) return { identity: { identityaddress: D, primaryaddresses: [D_KEY] } };
     if (method === 'getidentity' && params[0] === 'speler.VRSCTEST@') return { identity: { identityaddress: U } };
     if (method === 'getidentity' && current[params[0]]) return { identity: current[params[0]], txid: 'aa'.repeat(32), blockheight: 1371500 };
+    if (method === 'getidentitycontent' && content[params[0]]) {
+      const all = { ...current[params[0]].contentmultimap, ...content[params[0]] };
+      return { identity: { ...current[params[0]], contentmultimap: all }, txid: 'aa'.repeat(32), blockheight: 1371500, fromheight: 0, toheight: 1371500 };
+    }
     if (method === 'getidentitieswithrevocation') {
       return [
         identity(U, [U_KEY]), // de speler zelf
@@ -69,8 +75,8 @@ test('lezer: vindt precies de opslag-ID\'s met de sleutel van D en U als intreka
   assert.equal(byName.userId, U);
 });
 
-test('lezer: S2 leesbaar voor iedereen, S1 alleen met de sleutel van het kanaal', async () => {
-  const { rpc, records } = await chain();
+test('lezer: S2 leesbaar voor iedereen, S1 alleen met de sleutel van het kanaal, ook na een latere schrijfactie', async () => {
+  const { rpc, records, calls } = await chain();
   const [s1] = (await storageValues({ rpc, id: S1, keyId })).values;
   const [s2] = (await storageValues({ rpc, id: S2, keyId })).values;
   const one = readAsOutsiderAndOwner(s1, channel.ivk);
@@ -83,4 +89,5 @@ test('lezer: S2 leesbaar voor iedereen, S1 alleen met de sleutel van het kanaal'
   assert.deepEqual(two.outsider.record, records.publicRecord);
   const wrongKey = readAsOutsiderAndOwner(s1, replyKeyFromSecret('88'.repeat(32)).ivk);
   assert.equal(wrongKey.owner.readable, false);
+  assert.ok(calls.includes('getidentitycontent'), 'oudere dagen komen uit de geschiedenis');
 });

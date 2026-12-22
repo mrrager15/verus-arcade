@@ -35,7 +35,7 @@ const STAND_IN_S2 = STAND_IN_USER;
 const ZDAR_USER = 'iAMrrithZ6tdv34GJU7tiGN4N69xZCR4wE'; // daringmoon.VRSCTEST@
 const ZDAR_STORAGE = 'iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a'; // behaveskull.dudecoin.VRSCTEST@
 const ZDAR_DELEGATE = 'trustysage.VRSCTEST@';
-const RETURN_URL = 'http://192.168.0.240:8100/verus/wallet-return?kind=proef';
+const RETURN_URL = 'http://192.168.0.240:8100/verus/dream-proef/return';
 
 const args = process.argv.slice(2);
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : null;

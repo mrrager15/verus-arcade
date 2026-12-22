@@ -85,7 +85,7 @@ export async function signPairingRequest(request, signHash) {
  * @param {{ replyAddress: string, nowSeconds?: number }} expected
  */
 export function checkPairingRequest(request, { replyAddress, nowSeconds = Math.floor(Date.now() / 1000) }) {
-  const { authorization, appEncryption } = validateAppAuthorizationRequest(request, { now: nowSeconds });
+  const { authentication, authorization, appEncryption } = validateAppAuthorizationRequest(request, { now: nowSeconds });
   check(request.isTestnet(), 'NOT_TESTNET', 'The request must be for VRSCTEST');
   check(request.appOrDelegatorID.toIAddress() === ARCADE_ID, 'WRONG_APP', 'appOrDelegatorID must be Arcade@');
   check(request.signature.identityID.toIAddress() === DELEGATE_ID, 'WRONG_SIGNER', 'The request must be signed by D');
@@ -100,7 +100,9 @@ export function checkPairingRequest(request, { replyAddress, nowSeconds = Math.f
   check(deeplink.length < MAX_DEEPLINK_CHARS, 'DEEPLINK_TOO_LONG', `The deeplink is ${deeplink.length} characters (limit ${MAX_DEEPLINK_CHARS})`);
   const parsed = P.GenericRequest.fromWalletDeeplinkUri(deeplink);
   check(parsed.toBuffer().equals(request.toBuffer()), 'ROUNDTRIP', 'The deeplink does not read back to the same request');
-  return { deeplink, deeplinkChars: deeplink.length, requestBytes: request.toBuffer().length, requestId: request.requestID.toIAddress() };
+  // Tot wanneer de server een antwoord aanvaardt (server/dream-proef-return.mjs).
+  const expiresAtSeconds = authentication.expiryTime.toNumber();
+  return { deeplink, deeplinkChars: deeplink.length, requestBytes: request.toBuffer().length, requestId: request.requestID.toIAddress(), expiresAtSeconds };
 }
 
 /**

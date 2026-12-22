@@ -20,6 +20,7 @@ import { createSessionToken } from './session-store.mjs';
 import { createLoginReturnHandler, walletReturnPage } from './wallet-return.mjs';
 import { createLoginBinding } from './login-binding.mjs';
 import { createProvisioningRouter } from './provisioning-router.mjs';
+import { createDreamProefRouter } from './dream-proef-return.mjs';
 
 const runtime = loadConfig();
 const confOverrides = { [runtime.network]: runtime.confPath };
@@ -54,6 +55,10 @@ export function makeArcadeApp({ dailyService = null, attemptSignatureService = n
     LOGIN_RETURN_PATH,
     createLoginReturnHandler({ walletReturnPath: WALLET_RETURN_PATH, debug: runtime.debug }),
   );
+
+  // Proef opslag-ID (DREAM), alleen op VRSCTEST: bewaart het antwoord op de koppel-QR
+  // ongelezen in server/data/dream-proef/ (lezen en nakijken: scripts/dream-proef/proef.mjs).
+  if (runtime.network === 'vrsctest') app.use(createDreamProefRouter({ debug: runtime.debug }));
 
   // A3: de sessie gaat alleen naar de browser die de login startte (geheim naast de challenge).
   app.use('/verus', createLoginBinding().router);

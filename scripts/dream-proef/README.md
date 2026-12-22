@@ -28,6 +28,7 @@ npm ci --prefix scripts/dream-proef
 | `reader.mjs` | 7 | via alleen de publieke node: opslag vinden, S2 lezen, S1 zonder en met sleutel |
 | `proef.mjs` | | operator-commando's (zie de kop van het bestand) |
 | `dry-run.mjs` | 8 | bouwt en tekent alles met stand-ins, zendt niets uit |
+| `../../server/dream-proef-return.mjs` | 4 | terugkeeradres in de server: bewaart het antwoord van Mobile ongelezen |
 
 ## Commando's
 
@@ -35,7 +36,7 @@ npm ci --prefix scripts/dream-proef
 node scripts/dream-proef/dry-run.mjs                     # droge run, zendt niets uit
 node scripts/dream-proef/proef.mjs reply-key             # antwoord-adres tonen
 node scripts/dream-proef/proef.mjs pairing-qr --png <bestand> [--user <id>]
-node scripts/dream-proef/proef.mjs read-response <redirect-URL | @bestand>
+node scripts/dream-proef/proef.mjs read-response [<redirect-URL | @bestand>]   # zonder argument: het nieuwste uit inbox/
 node scripts/dream-proef/proef.mjs register-check <naam> --player <id>
 node scripts/dream-proef/proef.mjs write --day <JJJJ-MM-DD>          # bouwen en nakijken, niet uitzenden
 node scripts/dream-proef/proef.mjs read --day <JJJJ-MM-DD> [--user <id>]
@@ -43,6 +44,13 @@ node scripts/dream-proef/proef.mjs read --day <JJJJ-MM-DD> [--user <id>]
 
 Uitzenden kan alleen met `VERUS_OPERATOR_ACK`: `REGISTER_VRSCTEST_DREAM_STORAGE` (`register-commit`,
 `register --send`) en `WRITE_VRSCTEST_DREAM_STORAGE` (`write --send`), en alleen na akkoord van de eigenaar.
+
+Het antwoord van Mobile komt terug via het terugkeeradres in de QR,
+`/verus/dream-proef/return` op de draaiende server (alleen op VRSCTEST). Zonder HTTPS opent Mobile daarvoor de
+browser van de telefoon, met het antwoord in de URL. De server bewaart die tekst alleen, ongelezen, in
+`server/data/dream-proef/inbox/`: alleen zolang er een koppelverzoek open is (`expiresAt` in
+`pairing-request.json`), hetzelfde antwoord één keer, hooguit 20. Het antwoord is getekend door de speler en
+versleuteld naar het antwoord-adres; `read-response` ontsleutelt en kijkt het na met de SDK-versie van deze map.
 
 Handtekeningen van D en van de speler kijkt de SDK na op de eigen daemon: `api.verustest.net` weigert
 `getblock <hoogte> 1`, dat de SDK daarvoor vraagt, en `v2api.verustest.net` (die van Mobile) vraagt een
@@ -54,7 +62,7 @@ app-sleutel. Lezen (stap 7) gaat wel via de publieke node.
 | --- | --- |
 | App (A) | `Arcade@` (alleen de naam in het verzoek; krijgt nooit een update van de proef) |
 | Serversleutel (D) | `testspeler-2.VRSCTEST@` (sleutel in de testnet-wallet van de daemon) |
-| Speler (U) | een nieuwe naam via "kies je naam" |
+| Speler (U) | een VerusID in de wallet van de speler (in de proef: een sub-ID onder `dudecoin`) |
 | Opslag-ID's | S1 (privé) en S2 (openbaar), sub-ID's onder `dudecoin` |
 
 ## Veiligheid

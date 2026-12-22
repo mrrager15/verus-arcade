@@ -19,6 +19,7 @@ test('koppel-QR: drie delen, Arcade@ als app, D als ondertekenaar, onder 2045 te
   assert.equal(request.signature.identityID.toIAddress(), DELEGATE_ID);
   assert.ok(result.deeplinkChars < MAX_DEEPLINK_CHARS);
   assert.ok(result.deeplinkChars < 1000, `deeplink ${result.deeplinkChars} tekens`);
+  assert.equal(result.expiresAtSeconds, NOW + 24 * 60 * 60, 'standaard 24 uur geldig');
   assert.equal(readStoredRequest(request.toBuffer().toString('hex')).toBuffer().equals(request.toBuffer()), true);
   // Met een vaste speler wordt de QR iets langer, maar blijft ruim onder de grens.
   const forUser = await signedRequest({ userId: USER });

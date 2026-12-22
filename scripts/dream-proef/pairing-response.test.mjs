@@ -60,3 +60,28 @@ test('antwoord van Mobile: elke afwijking wordt geweigerd', async () => {
   assert.equal(rejected.outcome, 'rejected');
   assert.equal(rejected.channel, null);
 });
+
+test('antwoord van Mobile via de server: wat het terugkeeradres bewaart, leest read-response', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { storeDreamProefResponse } = await import('../../server/dream-proef-return.mjs');
+  const request = await signedRequest();
+  const bytes = await mobileResponse(request);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dream-proef-inbox-'));
+  try {
+    fs.writeFileSync(path.join(dataDir, 'pairing-request.json'), JSON.stringify({ expiresAt: new Date(Date.now() + 60_000).toISOString() }));
+    // Zoals Mobile v1.1.1-1 (deliverGenericResponse.js): de terug-URL uit de QR, met het antwoord erbij.
+    const url = new URL(request.responseURIs[0].getUriString());
+    assert.equal(url.toString(), RETURN_URL);
+    url.searchParams.set(P.GENERIC_RESPONSE_DEEPLINK_VDXF_KEY.vdxfid, bytes.toString('base64url'));
+    const { file } = storeDreamProefResponse({ dataDir, query: url.searchParams });
+    const stored = fs.readFileSync(path.join(dataDir, 'inbox', file), 'utf8');
+    assert.deepEqual(responseBytesFromText(stored), bytes);
+    const result = await readPairingResponse({ responseBytes: responseBytesFromText(stored), request, replyIvk: reply.ivk, verifySignature: acceptSignature });
+    assert.equal(result.outcome, 'success');
+    assert.deepEqual(result.storageIds, [S1, S2]);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

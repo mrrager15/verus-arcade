@@ -6,8 +6,9 @@
  *       antwoord-adres tonen; met --create eerst een geheim maken in server/data/dream-proef/
  *   node scripts/dream-proef/proef.mjs pairing-qr [--user <id>] [--return-url <url>] [--ttl <s>] [--png <bestand>]
  *       koppel-QR bouwen en laten tekenen door D (de daemon); niets uitgezonden
- *   node scripts/dream-proef/proef.mjs read-response <url|base64url|hex|@bestand> [--expect-user <id>] [--expect-storage <id,id>]
- *       antwoord van Verus Mobile lezen; bewaart het kanaal (zs + ivk) alleen in server/data/dream-proef/
+ *   node scripts/dream-proef/proef.mjs read-response [<url|base64url|hex|@bestand>] [--expect-user <id>] [--expect-storage <id,id>]
+ *       antwoord van Verus Mobile lezen (zonder argument: het nieuwste dat de server bewaarde in
+ *       server/data/dream-proef/inbox/); bewaart het kanaal (zs + ivk) alleen in server/data/dream-proef/
  *   node scripts/dream-proef/proef.mjs register-check <naam> --player <id>
  *       vooraf: naam vrij onder dudecoin, betaaladres genoeg; niets uitgezonden
  *   node scripts/dream-proef/proef.mjs register-commit <naam> --player <id>      (ACK REGISTER_VRSCTEST_DREAM_STORAGE)
@@ -39,7 +40,7 @@ import { checkRegistrationPreconditions, checkSubIdRegistration, expectedStorage
 
 const ACK_WRITE = 'WRITE_VRSCTEST_DREAM_STORAGE';
 const ACK_REGISTER = 'REGISTER_VRSCTEST_DREAM_STORAGE';
-const DEFAULT_RETURN_URL = 'http://192.168.0.240:8100/verus/wallet-return?kind=proef';
+const DEFAULT_RETURN_URL = 'http://192.168.0.240:8100/verus/dream-proef/return';
 
 const [command, ...rest] = process.argv.slice(2);
 const flag = (name) => rest.includes(`--${name}`);
@@ -59,6 +60,14 @@ function replyKey({ create = false } = {}) {
     writePrivateJson(file('reply-secret.json'), stored);
   }
   return replyKeyFromSecret(stored.secretHex);
+}
+
+/** Het nieuwste antwoord in inbox/ (namen beginnen met het tijdstip, zie server/dream-proef-return.mjs). */
+function latestInboxFile() {
+  const inbox = file('inbox');
+  const names = fs.existsSync(inbox) ? fs.readdirSync(inbox).filter((name) => /^\d{8}T\d{6}Z-[0-9a-f]{8}\.txt$/.test(name)).sort() : [];
+  check(names.length > 0, 'NO_RESPONSE_YET', 'No wallet response stored yet: scan the pairing QR first, or give the URL');
+  return path.join(inbox, names[names.length - 1]);
 }
 
 function channelKey() {
@@ -82,8 +91,10 @@ async function main() {
         daemonRpc: daemon.rpc, daemonSdk: daemon.sdk(), publicRpc: pub.rpc, replyAddress: key.address,
         returnUrl: option('return-url') ?? DEFAULT_RETURN_URL, userId: option('user'), ttlSeconds: option('ttl') ? Number(option('ttl')) : undefined,
       });
+      const expiresAt = new Date(made.expiresAtSeconds * 1000).toISOString();
+      // `expiresAt` opent het terugkeeradres van de server tot dan (server/dream-proef-return.mjs).
       writePrivateJson(file('pairing-request.json'), {
-        requestId: made.requestId, requestHex: made.request.toBuffer().toString('hex'), createdAt: new Date().toISOString(),
+        requestId: made.requestId, requestHex: made.request.toBuffer().toString('hex'), createdAt: new Date().toISOString(), expiresAt,
         userId: option('user') ?? null, returnUrl: option('return-url') ?? DEFAULT_RETURN_URL,
       });
       const png = option('png');
@@ -91,12 +102,13 @@ async function main() {
         const { default: QRCode } = await import('qrcode');
         await QRCode.toFile(png, made.deeplink, { errorCorrectionLevel: 'M', margin: 2, width: 640 });
       }
-      return out({ requestId: made.requestId, deeplinkChars: made.deeplinkChars, signedBy: DELEGATE_ID, sdkValid: made.sdkValid, png: png ?? null, broadcast: false });
+      return out({ requestId: made.requestId, deeplinkChars: made.deeplinkChars, signedBy: DELEGATE_ID, sdkValid: made.sdkValid, expiresAt, png: png ?? null, broadcast: false });
     }
 
     case 'read-response': {
-      check(positional, 'USAGE', 'Give the redirect URL, base64url, hex or @file');
-      const text = positional.startsWith('@') ? fs.readFileSync(positional.slice(1), 'utf8') : positional;
+      // Zonder argument: het nieuwste antwoord dat de server bewaarde (server/dream-proef-return.mjs).
+      const source = positional ?? `@${latestInboxFile()}`;
+      const text = source.startsWith('@') ? fs.readFileSync(source.slice(1), 'utf8') : source;
       const stored = readJsonIfExists(file('pairing-request.json'));
       check(stored?.requestHex, 'NO_REQUEST', 'No pairing request stored');
       const request = readStoredRequest(stored.requestHex);
@@ -116,7 +128,10 @@ async function main() {
           readAt: new Date().toISOString(), requestId: result.requestId, user: result.user, storageIds: result.storageIds, channel: result.channel,
         });
       }
-      return out({ outcome: result.outcome, user: result.user.identityID, storageIds: result.storageIds, channelAddress: result.channel?.address ?? null, channelKeyStored: Boolean(result.channel) });
+      return out({
+        source: positional ? 'argument' : path.relative(dir, source.slice(1)),
+        outcome: result.outcome, user: result.user.identityID, storageIds: result.storageIds, channelAddress: result.channel?.address ?? null, channelKeyStored: Boolean(result.channel),
+      });
     }
 
     case 'register-check':

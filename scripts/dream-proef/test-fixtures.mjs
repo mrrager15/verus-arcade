@@ -11,7 +11,7 @@ import { buildPairingRequest, signPairingRequest } from './pairing-request.mjs';
 export const USER = 'i46DSxQV6VwA6xZYvcVrAdENrZCVi3Gc8g';
 export const S1 = 'iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a';
 export const S2 = 'iRDM52Uxpgcm57G9MP8DTmgKMdtWYN9tun';
-export const RETURN_URL = 'http://192.168.0.240:8100/verus/wallet-return?kind=proef';
+export const RETURN_URL = 'http://192.168.0.240:8100/verus/dream-proef/return';
 export const NOW = 1_797_900_000;
 export const fakeSignature = async () => Buffer.alloc(72, 7).toString('base64');
 

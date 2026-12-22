@@ -31,6 +31,10 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
+      # Proef opslag-ID: eigen SDK-versies (die van Verus Mobile v1.1.1-1), los van de app.
+      - name: Install locked dependencies of the DREAM proef
+        run: npm ci --prefix scripts/dream-proef
+
       - name: Run tests
         run: npm test
 

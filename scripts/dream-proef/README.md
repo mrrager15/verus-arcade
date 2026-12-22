@@ -16,6 +16,38 @@ git-afhankelijkheden voorbereiden en faalt een devafhankelijkheid van BitGoJS.
 npm ci --prefix scripts/dream-proef
 ```
 
+## Bestanden
+
+| Bestand | Stap | Wat |
+| --- | --- | --- |
+| `channel-crypto.mjs` | 2 | antwoord-adres + ivk uit een geheim; versleutelen naar een adres (JS, zoals de daemon) |
+| `pairing-request.mjs` | 3 | koppel-QR: inloggen + machtiging ("requires shared storage") + kanaal, getekend door D |
+| `pairing-response.mjs` | 4 | antwoord van Mobile ontsleutelen en nakijken; opslag-ID's en kanaal |
+| `record.mjs`, `writer.mjs` | 5 | proefrecord; één transactie voor S1 (privé) en S2 (openbaar), met vormcontrole |
+| `registration.mjs` | 6 | S1/S2 als sub-ID onder dudecoin, met vormcontrole (nagekeken op een echte registratie) |
+| `reader.mjs` | 7 | via alleen de publieke node: opslag vinden, S2 lezen, S1 zonder en met sleutel |
+| `proef.mjs` | | operator-commando's (zie de kop van het bestand) |
+| `dry-run.mjs` | 8 | bouwt en tekent alles met stand-ins, zendt niets uit |
+
+## Commando's
+
+```bash
+node scripts/dream-proef/dry-run.mjs                     # droge run, zendt niets uit
+node scripts/dream-proef/proef.mjs reply-key             # antwoord-adres tonen
+node scripts/dream-proef/proef.mjs pairing-qr --png <bestand> [--user <id>]
+node scripts/dream-proef/proef.mjs read-response <redirect-URL | @bestand>
+node scripts/dream-proef/proef.mjs register-check <naam> --player <id>
+node scripts/dream-proef/proef.mjs write --day <JJJJ-MM-DD>          # bouwen en nakijken, niet uitzenden
+node scripts/dream-proef/proef.mjs read --day <JJJJ-MM-DD> [--user <id>]
+```
+
+Uitzenden kan alleen met `VERUS_OPERATOR_ACK`: `REGISTER_VRSCTEST_DREAM_STORAGE` (`register-commit`,
+`register --send`) en `WRITE_VRSCTEST_DREAM_STORAGE` (`write --send`), en alleen na akkoord van de eigenaar.
+
+Handtekeningen van D en van de speler kijkt de SDK na op de eigen daemon: `api.verustest.net` weigert
+`getblock <hoogte> 1`, dat de SDK daarvoor vraagt, en `v2api.verustest.net` (die van Mobile) vraagt een
+app-sleutel. Lezen (stap 7) gaat wel via de publieke node.
+
 ## Rollen
 
 | Rol | Wie |

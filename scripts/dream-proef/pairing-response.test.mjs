@@ -15,7 +15,7 @@ const acceptSignature = async () => true;
 
 test('antwoord van Mobile: speler, opslag-ID\'s en kanaal komen eruit', async () => {
   const request = await signedRequest();
-  const bytes = mobileResponse(request);
+  const bytes = await mobileResponse(request);
   let seen = null;
   const result = await readPairingResponse({
     responseBytes: bytes, request, replyIvk: reply.ivk, expectedUserId: USER, expectedStorageIds: [S1, S2],
@@ -41,22 +41,22 @@ test('antwoord van Mobile: speler, opslag-ID\'s en kanaal komen eruit', async ()
 test('antwoord van Mobile: elke afwijking wordt geweigerd', async () => {
   const request = await signedRequest();
   const read = (bytes, extra = {}) => readPairingResponse({ responseBytes: bytes, request, replyIvk: reply.ivk, verifySignature: acceptSignature, ...extra });
-  await assert.rejects(read(mobileResponse(request), { replyIvk: channelKey.ivk }), 'verkeerde antwoord-sleutel');
-  await assert.rejects(read(mobileResponse(request), { verifySignature: async () => false }), { code: 'INVALID_SIGNATURE' });
-  await assert.rejects(read(mobileResponse(request), { expectedUserId: S1 }), { code: 'WRONG_USER' });
-  await assert.rejects(read(mobileResponse(request, { storage: [S1] }), { expectedStorageIds: [S1, S2] }), { code: 'MISSING_STORAGE' });
-  await assert.rejects(read(mobileResponse(request, { storage: [USER] })), 'eigen ID als opslag');
-  await assert.rejects(read(mobileResponse(request, { user: DELEGATE_ID })), { code: 'WRONG_USER' });
-  await assert.rejects(read(mobileResponse(request, { channel: { address: channelKey.address, ivk: reply.ivk } })), { code: 'CHANNEL_MISMATCH' });
-  await assert.rejects(read(mobileResponse(request, { spendingKey: true })), { code: 'SPENDING_KEY' });
-  await assert.rejects(read(mobileResponse(request, { channelRequestId: S1 })), { code: 'WRONG_CHANNEL' });
+  await assert.rejects(read(await mobileResponse(request), { replyIvk: channelKey.ivk }), 'verkeerde antwoord-sleutel');
+  await assert.rejects(read(await mobileResponse(request), { verifySignature: async () => false }), { code: 'INVALID_SIGNATURE' });
+  await assert.rejects(read(await mobileResponse(request), { expectedUserId: S1 }), { code: 'WRONG_USER' });
+  await assert.rejects(read(await mobileResponse(request, { storage: [S1] }), { expectedStorageIds: [S1, S2] }), { code: 'MISSING_STORAGE' });
+  await assert.rejects(read(await mobileResponse(request, { storage: [USER] })), 'eigen ID als opslag');
+  await assert.rejects(read(await mobileResponse(request, { user: DELEGATE_ID })), { code: 'WRONG_USER' });
+  await assert.rejects(read(await mobileResponse(request, { channel: { address: channelKey.address, ivk: reply.ivk } })), { code: 'CHANNEL_MISMATCH' });
+  await assert.rejects(read(await mobileResponse(request, { spendingKey: true })), { code: 'SPENDING_KEY' });
+  await assert.rejects(read(await mobileResponse(request, { channelRequestId: S1 })), { code: 'WRONG_CHANNEL' });
   const other = await signedRequest();
-  await assert.rejects(read(mobileResponse(other)), { code: 'WRONG_REQUEST' });
-  const tampered = Buffer.from(mobileResponse(request));
+  await assert.rejects(read(await mobileResponse(other)), { code: 'WRONG_REQUEST' });
+  const tampered = Buffer.from(await mobileResponse(request));
   tampered[tampered.length - 80] ^= 1;
   await assert.rejects(read(tampered));
   // Geweigerd in Mobile: geen opslag en geen kanaal, maar een geldig antwoord.
-  const rejected = await read(mobileResponse(request, { outcome: P.AppAuthorizationOutcome.REJECTED }));
+  const rejected = await read(await mobileResponse(request, { outcome: P.AppAuthorizationOutcome.REJECTED }));
   assert.equal(rejected.outcome, 'rejected');
   assert.equal(rejected.channel, null);
 });

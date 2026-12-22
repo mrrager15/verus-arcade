@@ -182,9 +182,13 @@
 			</p>
 		{:else if publication?.status === 'pending' && publication.walletUri}
 			<p class="explain">
-				Scan with Verus Mobile. You approve an update of <strong>your own</strong> identity that only adds one
+				Scan with Verus Mobile (testnet profile, experimental deeplinks on). You approve an update of <strong>your own</strong> identity that only adds one
 				{bundle ? 'encrypted ' : ''}record under the Arcade key; nothing else in your identity changes. Your wallet pays the small
 				update fee (free test coins on VRSCTEST).
+			</p>
+			<p class="signer">
+				If the wallet says this type of request is experimental, turn on “Enable experimental deeplinks” in its
+				general settings and scan again.
 			</p>
 			{#if bundle}
 				<p class="signer">

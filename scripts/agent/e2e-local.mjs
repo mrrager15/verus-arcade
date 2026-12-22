@@ -126,6 +126,13 @@ try {
     return principal.friendlyName;
   });
 
+  await step('bewaar automatisch (V1): zonder privé-adres op de ID geen koppel-QR', async () => {
+    // De testspeler heeft geen z-adres; de dienst leest dat op de echte daemon en weigert vóór er iets getekend wordt.
+    expect(await codeOf(player.api('/api/v1/storage/pairings', { method: 'POST', body: { visibility: 'private' } })) === 'NO_PRIVATE_ADDRESS', 'expected NO_PRIVATE_ADDRESS');
+    expect((await player.api('/api/v1/storage/current')).pairing === null, 'the test player is linked');
+    return 'NO_PRIVATE_ADDRESS';
+  });
+
   for (const round of rounds) {
     const { gameId } = round;
     await step(`${gameId}: ronde uitspelen`, async () => {

@@ -21,6 +21,7 @@ import { createLoginReturnHandler, walletReturnPage } from './wallet-return.mjs'
 import { createLoginBinding } from './login-binding.mjs';
 import { createProvisioningRouter } from './provisioning-router.mjs';
 import { createDreamProefRouter } from './dream-proef-return.mjs';
+import { createStorageApiRouter, createStorageReturnRouter } from './storage-router.mjs';
 
 const runtime = loadConfig();
 const confOverrides = { [runtime.network]: runtime.confPath };
@@ -34,7 +35,7 @@ const LOGIN_RETURN_PATH = '/verus/login-return';
 const WALLET_RETURN_PATH = '/verus/wallet-return';
 
 /** Build the Express app with /verus (auth) and /api (game) mounted. */
-export function makeArcadeApp({ dailyService = null, attemptSignatureService = null, playerPublicationService = null, attestationService = null, gameManifestService = null, provisioningService = null } = {}) {
+export function makeArcadeApp({ dailyService = null, attemptSignatureService = null, playerPublicationService = null, attestationService = null, gameManifestService = null, provisioningService = null, storageService = null } = {}) {
   const app = express();
 
   // Landingspagina voor de browser op de telefoon na een wallet-actie
@@ -59,6 +60,8 @@ export function makeArcadeApp({ dailyService = null, attemptSignatureService = n
   // Proef opslag-ID (DREAM), alleen op VRSCTEST: bewaart het antwoord op de koppel-QR
   // ongelezen in server/data/dream-proef/ (lezen en nakijken: scripts/dream-proef/proef.mjs).
   if (runtime.network === 'vrsctest') app.use(createDreamProefRouter({ debug: runtime.debug }));
+  // V1: terugkeeradres voor het koppelen van een opslag-ID (antwoord van Verus Mobile, zonder login).
+  if (storageService) app.use(createStorageReturnRouter({ storageService, debug: runtime.debug }));
 
   // A3: de sessie gaat alleen naar de browser die de login startte (geheim naast de challenge).
   app.use('/verus', createLoginBinding().router);
@@ -91,6 +94,8 @@ export function makeArcadeApp({ dailyService = null, attemptSignatureService = n
   );
 
   app.use('/api', gameRouter);
+  // V1: "Bewaar automatisch" (vóór de Daily-router: eigen login-controle en JSON-grens).
+  if (storageService) app.use('/api/v1/storage', createStorageApiRouter({ storageService, resolveSession, debug: runtime.debug }));
   // Fase 9-B: "kies je naam" (vóór de Daily-router: eigen JSON-grens, geen sessie).
   if (provisioningService) app.use('/api/v1/provisioning', createProvisioningRouter({ provisioningService }));
   if (dailyService) {

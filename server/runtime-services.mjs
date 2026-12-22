@@ -9,6 +9,9 @@ import { AttestationService } from './attestation-service.mjs';
 import { GameManifestService } from './game-manifest-service.mjs';
 import { ProvisioningService } from './provisioning-service.mjs';
 import { ProvisioningRepository } from './db/provisioning-repository.mjs';
+import { StorageRepository } from './db/storage-repository.mjs';
+import { StoragePairingService } from './storage-service.mjs';
+import { localDaemon } from '../dream/daemon.mjs';
 import { migrate } from './db/migrate.mjs';
 import { ArcadeRepository } from './db/repository.mjs';
 import { VerusRequestError, createVerusRequestsFromEnv, parseConf } from './verus/requests.mjs';
@@ -86,6 +89,24 @@ export function createProvisioningService({ repository, database, runtime, env =
   });
 }
 
+/** D op VRSCTEST zolang er geen eigen serversleutel is: testspeler-2.VRSCTEST@ (zoals in de proef). */
+const DEFAULT_STORAGE_DELEGATE = 'iE7rc89WmMJ6XhMpMXxUhrsxVW5ApeSkky';
+
+/**
+ * V1: "Bewaar automatisch" (opslag-ID per speler). Alleen op VRSCTEST, met de eigen daemon (lezen en
+ * tekenen, nooit uitzenden). Uit met ARCADE_STORAGE=off. De SDK van deze dienst staat in dream/.
+ */
+export function createStorageService({ database, databasePath, runtime, env = process.env }) {
+  if (!runtime || runtime.network !== 'vrsctest' || env.ARCADE_STORAGE === 'off') return null;
+  return new StoragePairingService({
+    store: new StorageRepository(database),
+    daemon: localDaemon({ respectNightWindow: false }),
+    delegateId: env.ARCADE_STORAGE_DELEGATE ?? DEFAULT_STORAGE_DELEGATE,
+    origin: runtime.origin,
+    dataDir: path.dirname(databasePath),
+  });
+}
+
 export function createRuntimeServices({
   databasePath = process.env.ARCADE_DATABASE_PATH ??
     path.resolve('server', 'data', 'arcade.sqlite'),
@@ -113,6 +134,7 @@ export function createRuntimeServices({
   const provisioningService = runtime
     ? createProvisioningService({ repository, database, runtime, env, playerPublicationService })
     : null;
+  const storageService = createStorageService({ database, databasePath, runtime, env });
   return {
     database,
     repository,
@@ -122,6 +144,7 @@ export function createRuntimeServices({
     attestationService,
     gameManifestService,
     provisioningService,
+    storageService,
     close() {
       database.close();
     },

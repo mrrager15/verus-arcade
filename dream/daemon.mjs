@@ -54,10 +54,12 @@ async function jsonRpc(url, auth, method, params) {
 }
 
 /**
- * De eigen VRSCTEST-daemon. Weigert tijdens de nachtcyclus.
- * @param {{ allowBroadcast?: boolean }} [options]  alleen na de ACK in de opdrachtregel
+ * De eigen VRSCTEST-daemon. Voor operator-scripts weigert ze tijdens de nachtcyclus; de server
+ * (alleen lezen en tekenen, nooit uitzenden) geeft `respectNightWindow: false`.
+ * @param {{ allowBroadcast?: boolean, respectNightWindow?: boolean }} [options]  allowBroadcast alleen na de ACK in de opdrachtregel
  */
-export function localDaemon({ allowBroadcast = false } = {}) {
+export function localDaemon({ allowBroadcast = false, respectNightWindow = true } = {}) {
+  check(!(allowBroadcast && !respectNightWindow), 'RPC_NOT_ALLOWED', 'Broadcasting always respects the night window');
   const runtime = loadConfig();
   check(runtime.network === 'vrsctest', 'NOT_TESTNET', 'Only VRSCTEST');
   const conf = parseConf(runtime.confPath);
@@ -65,7 +67,7 @@ export function localDaemon({ allowBroadcast = false } = {}) {
   const auth = { username: conf.rpcuser, password: conf.rpcpassword };
   check(conf.rpcport && auth.username && auth.password, 'NO_DAEMON_CONF', 'vrsctest.conf has no RPC settings');
   const rpc = async (/** @type {string} */ method, /** @type {any[]} */ params = []) => {
-    assertDaemonWindow();
+    if (respectNightWindow) assertDaemonWindow();
     const allowed = READ_AND_SIGN.has(method) || (allowBroadcast && BROADCAST.has(method));
     check(allowed, 'RPC_NOT_ALLOWED', `Not allowed here: ${method}${BROADCAST.has(method) ? ' without its ACK' : ''}`);
     if (method === 'registeridentity') check(params[1] === true, 'RPC_NOT_ALLOWED', 'registeridentity only with returntx');
@@ -95,3 +97,10 @@ export async function prevoutsOf(rpc, decoded) {
   }
   return prevouts;
 }
+
+/** Tekent een hash van 32 bytes als `identityId` via `signdata` op de daemon (v2-handtekening, base64). */
+export const daemonSigner = (rpc, identityId) => async (/** @type {Uint8Array} */ hash) => {
+  const signed = await rpc('signdata', [{ address: identityId, datahash: Buffer.from(hash).toString('hex') }]);
+  check(typeof signed?.signature === 'string', 'NO_SIGNATURE', `The daemon did not sign as ${identityId}`);
+  return signed.signature;
+};

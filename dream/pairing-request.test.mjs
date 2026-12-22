@@ -48,3 +48,24 @@ test('koppelverzoek: D en de app zijn parameters, en worden nagekeken', async ()
   assert.throws(() => buildPairingRequest({ replyAddress: reply.address, returnUrl: RETURN_URL }), { code: 'INVALID_ROLES' });
   assert.throws(() => buildPairingRequest({ delegateId: ARCADE_ID, replyAddress: reply.address, returnUrl: RETURN_URL }), { code: 'INVALID_ROLES' });
 });
+
+test('koppelverzoek met cadeau: één opslag-ID alleen als opslag, met de cadeausleutel', async () => {
+  const { giftKeyFromEntropy } = await import('./gift-key.mjs');
+  const P = await import('verus-typescript-primitives');
+  const entropyHex = 'cd'.repeat(32);
+  const giftId = 'iNfg6amrEfQV2p4owCU6k4hJFizuJAye6n';
+  const expected = { identityAddress: giftId, giftAddress: giftKeyFromEntropy(entropyHex).address };
+  const request = await signedRequest({ userId: USER, gift: { entropyHex, identityAddress: giftId } });
+  const result = checkPairingRequest(request, { delegateId: DELEGATE, replyAddress: reply.address, nowSeconds: NOW, gift: expected });
+  assert.ok(result.deeplinkChars < 1000, `deeplink ${result.deeplinkChars} tekens`);
+  const offers = request.details[1].data.offeredIdentities;
+  assert.equal(offers.length, 1);
+  assert.equal(Number(offers[0].role), P.AppAuthorizationOfferRole.STORAGE);
+  // Zonder verwacht cadeau, met een ander cadeau-adres, of een verwacht cadeau dat er niet is: geweigerd.
+  assert.throws(() => checkPairingRequest(request, { delegateId: DELEGATE, replyAddress: reply.address, nowSeconds: NOW }), { code: 'UNEXPECTED_GIFT' });
+  assert.throws(() => checkPairingRequest(request, { delegateId: DELEGATE, replyAddress: reply.address, nowSeconds: NOW, gift: { ...expected, giftAddress: giftKeyFromEntropy('ef'.repeat(32)).address } }), { code: 'WRONG_GIFT' });
+  assert.throws(() => checkPairingRequest(request, { delegateId: DELEGATE, replyAddress: reply.address, nowSeconds: NOW, gift: { ...expected, identityAddress: USER } }), { code: 'WRONG_GIFT' });
+  const plain = await signedRequest();
+  assert.throws(() => checkPairingRequest(plain, { delegateId: DELEGATE, replyAddress: reply.address, nowSeconds: NOW, gift: expected }), { code: 'NO_GIFT' });
+  assert.throws(() => buildPairingRequest({ delegateId: DELEGATE, replyAddress: reply.address, returnUrl: RETURN_URL, gift: { entropyHex, identityAddress: DELEGATE } }), { code: 'INVALID_GIFT' });
+});

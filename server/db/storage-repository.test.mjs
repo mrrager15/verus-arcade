@@ -43,6 +43,9 @@ test('voorraad: committed → available → reserved → (verlopen) → reserved
   const again = repo.reserveGift({ requestId: 'q3', untilMs: T0 + 300, now: T0 + 100 });
   assert.equal(again.identityAddress, S1);
   assert.equal(again.reservedRequestId, 'q3');
+  assert.equal(repo.releaseReservation({ requestId: 'q9', now: T0 + 150 }), null, 'onbekende reservering');
+  assert.equal(repo.releaseReservation({ requestId: 'q3', now: T0 + 150 }).status, 'available', 'speler nam het cadeau niet');
+  repo.reserveGift({ requestId: 'q4', untilMs: T0 + 300, now: T0 + 160 });
   const claimed = repo.markGiftClaimed({ identityAddress: S1, claimedBy: U, now: T0 + 200 });
   assert.equal(claimed.status, 'claimed');
   assert.equal(claimed.reservedRequestId, null);

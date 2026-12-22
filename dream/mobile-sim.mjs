@@ -60,3 +60,6 @@ export async function simulateMobileResponse({ request, user, storage = [], chan
   response.signature.signatureAsVch = await sign(response.getRawDataSha256(), user);
   return response.toBuffer();
 }
+
+/** De uitkomsten (SUCCESS, REJECTED, …) uit de SDK-versie van dream/, voor tests buiten deze map. */
+export const AppAuthorizationOutcome = P.AppAuthorizationOutcome;

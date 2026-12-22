@@ -190,6 +190,19 @@ export class StorageRepository {
     return inImmediateTransaction(this.database, () => this.#releaseExpired(now));
   }
 
+  /** De reservering van deze koppel-QR vervalt meteen (de speler nam het cadeau niet). Geeft het cadeau terug, of null. */
+  releaseReservation({ requestId, now }) {
+    return inImmediateTransaction(this.database, () => {
+      const row = this.database.prepare("SELECT identity_address FROM storage_gifts WHERE status = 'reserved' AND reserved_request_id = ?").get(requestId);
+      if (!row) return null;
+      this.database.prepare(`
+        UPDATE storage_gifts SET status = 'available', reserved_request_id = NULL, reserved_until_ms = NULL, updated_at_ms = ?
+        WHERE identity_address = ?
+      `).run(now, row.identity_address);
+      return this.getGift(row.identity_address);
+    });
+  }
+
   /** Op de chain opgeëist (primair is nu een sleutel van de speler). Mag vanuit available of reserved. */
   markGiftClaimed({ identityAddress, claimedBy, now }) {
     return this.#giftTransition(identityAddress, ['available', 'reserved'], () => {

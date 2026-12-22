@@ -6,6 +6,7 @@
  *   npm run server:watch -- --test → server/test-server.mjs (testrondes)
  *
  * Herstart bij: een gewijzigd `.mjs`-bestand onder server/ (niet server/data, niet
+ * tests), een gewijzigd `.mjs`-bestand bovenaan dream/ (V1; niet node_modules, niet
  * tests) of een nieuwe build (`build/handler.js`, na `npm run build`). Met 3 s
  * rust, zodat een build of een reeks bewerkingen eerst klaar is.
  * Waarom: de server laadt pagina-onderdelen pas bij het eerste bezoek; na een
@@ -55,6 +56,15 @@ fs.watch('server', { recursive: true }, (_event, file) => {
   if (!name.endsWith('.mjs') || name.startsWith('data/') || name.includes('.test.')) return;
   scheduleRestart(path.join('server', name));
 });
+
+// V1: de server laadt ook dream/ (eigen SDK-versies). Alleen de bestanden bovenaan, nooit node_modules.
+if (fs.existsSync('dream')) {
+  fs.watch('dream', { recursive: false }, (_event, file) => {
+    const name = String(file ?? '');
+    if (!name.endsWith('.mjs') || name.includes('.test.')) return;
+    scheduleRestart(path.join('dream', name));
+  });
+}
 
 // build/ wordt bij elke build vervangen; daarom de handler pollen in plaats van de map te volgen.
 fs.watchFile('build/handler.js', { interval: 2000 }, (now, before) => {

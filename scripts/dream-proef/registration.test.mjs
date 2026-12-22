@@ -1,20 +1,20 @@
 /**
  * Tests voor stap 6 van de proef: de controle vóór het uitzenden van een sub-ID-registratie
  * onder dudecoin. Het voorbeeld is een echte registratie op VRSCTEST (behaveskull.dudecoin,
- * Zdar, blok 1356422), met de uitvoer van de reservering erbij.
+ * Zdar, blok 1356422), met de uitvoer van de reservering erbij. Die heeft intrekken en
+ * herstellen bij zichzelf: precies de vorm van de speler U.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
 import { DUDECOIN_ID } from './config.mjs';
-import { checkRegistrationPreconditions, checkSubIdRegistration, expectedStorageIdentity, registrationIdentity } from './registration.mjs';
+import {
+  checkRegistrationPreconditions, checkSubIdRegistration, expectedPlayerIdentity, expectedStorageIdentity, registrationIdentity, subIdAddress,
+} from './registration.mjs';
 
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dudecoin-subid-registration.json', import.meta.url), 'utf8'));
-const expected = () => expectedStorageIdentity({
-  name: fixture.expected.name, identityAddress: fixture.expected.identityaddress,
-  playerPrimary: fixture.expected.primaryaddresses[0], playerId: fixture.expected.authority,
-});
+const expected = () => expectedPlayerIdentity({ name: fixture.expected.name, primary: fixture.expected.primaryaddresses[0] });
 const input = (changes = {}) => ({
   decoded: structuredClone(fixture.decoded), prevouts: structuredClone(fixture.prevouts), expected: expected(),
   fundsAddress: fixture.fundsAddress, commitmentTxid: fixture.commitmentTxid, ...changes,
@@ -59,4 +59,38 @@ test('registratie: identiteit voor registeridentity en voorwaarden vooraf', () =
   assert.throws(() => checkRegistrationPreconditions({ currency: { ...currency, idregistrationfees: 1 }, existing: null, fundsSats: 249e8 }), { code: 'PARENT_FEES' });
   assert.throws(() => checkRegistrationPreconditions({ currency: { ...currency, options: 34 }, existing: null, fundsSats: 249e8 }), { code: 'PARENT_CLOSED' });
   assert.throws(() => checkRegistrationPreconditions({ currency, existing: null, fundsSats: 1_000_000 }), { code: 'NO_FUNDS' });
+});
+
+const SIMON_WALLET = 'RPF3kWdJ5LW2B9v4nddcTRiRfv6ZvudmVs';
+
+test('speler U als sub-ID: i-adres zoals de daemon, intrekken en herstellen bij zichzelf', () => {
+  assert.equal(subIdAddress('behaveskull'), fixture.expected.identityaddress, 'zelfde afleiding als de daemon');
+  assert.equal(fixture.expected.authority, fixture.expected.identityaddress, 'het voorbeeld heeft zichzelf als autoriteit');
+  const u = expectedPlayerIdentity({ name: 'arcspeler', primary: SIMON_WALLET });
+  assert.equal(u.identityaddress, 'iMogC8G57T6dtmBYUi2WTBchnWw26Jhsjp');
+  assert.deepEqual(registrationIdentity(u), {
+    name: 'arcspeler', parent: DUDECOIN_ID, primaryaddresses: [SIMON_WALLET], minimumsignatures: 1,
+    revocationauthority: u.identityaddress, recoveryauthority: u.identityaddress,
+  });
+  // S1 en S2 krijgen daarna U als autoriteit, met hetzelfde primaire adres.
+  const s1 = expectedStorageIdentity({ name: 'arcproef1', playerPrimary: SIMON_WALLET, playerId: u.identityaddress });
+  assert.equal(s1.identityaddress, subIdAddress('arcproef1'));
+  assert.equal(s1.revocationauthority, u.identityaddress);
+  assert.throws(() => expectedStorageIdentity({ name: 'arcspeler', playerPrimary: SIMON_WALLET, playerId: u.identityaddress }), { code: 'INVALID_PLAYER' });
+  assert.throws(() => expectedPlayerIdentity({ name: 'arcspeler', primary: 'RPF3kWdJ5LW2B9v4nddcTRiRfv6ZvudmVt' }), { code: 'INVALID_PRIMARY' }, 'foute controlesom');
+  assert.throws(() => expectedPlayerIdentity({ name: 'arcspeler', primary: u.identityaddress }), { code: 'INVALID_PRIMARY' }, 'een i-adres is geen primair adres');
+  assert.throws(() => expectedPlayerIdentity({ name: 'Arc Speler', primary: SIMON_WALLET }), { code: 'INVALID_NAME' });
+});
+
+test('speler U: de registratie moet bij zichzelf blijven en bij de juiste naam horen', () => {
+  const refuse = (mutate, pattern) => {
+    const i = input();
+    mutate(i);
+    assert.throws(() => checkSubIdRegistration(i), (e) => e.code === 'REGISTRATION_CHECK_FAILED' && pattern.test(e.message), pattern.toString());
+  };
+  const id = (i) => i.decoded.vout.find((o) => o.scriptPubKey.identityprimary).scriptPubKey.identityprimary;
+  refuse((i) => { id(i).recoveryauthority = 'i4hktkkrvYoUfLZpXWQU5hagpnJuFSaNLp'; }, /recoveryauthority/);
+  refuse((i) => { id(i).identityaddress = 'iMogC8G57T6dtmBYUi2WTBchnWw26Jhsjp'; }, /Identity address/);
+  refuse((i) => { i.expected = expectedPlayerIdentity({ name: 'arcspeler', primary: fixture.expected.primaryaddresses[0] }); }, /Identity name/);
+  refuse((i) => { id(i).privateaddress = 'zs1x'; }, /private address/);
 });

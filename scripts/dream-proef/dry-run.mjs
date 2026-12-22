@@ -27,7 +27,7 @@ import { readPairingResponse } from './pairing-response.mjs';
 import { readAsOutsiderAndOwner, findStorage, storageValues } from './reader.mjs';
 import { buildProefRecords, privateValue, proefKeyId, publicValue, readProefValue } from './record.mjs';
 import { checkBundledUpdate } from './writer.mjs';
-import { checkRegistrationPreconditions, expectedStorageIdentity, registrationIdentity } from './registration.mjs';
+import { checkRegistrationPreconditions, expectedPlayerIdentity, expectedStorageIdentity, registrationIdentity } from './registration.mjs';
 
 const STAND_IN_USER = 'i9ARtCeKDBH84LvevYPoMxtZNxfts3c5SN'; // arcade-storage-poc@
 const STAND_IN_S1 = DELEGATE_ID; // testspeler-2@
@@ -203,18 +203,23 @@ if (write) {
   });
 }
 
-await step('9. registratie S1/S2 onder dudecoin: voorwaarden (niets gereserveerd of geregistreerd)', async () => {
+await step('9. registratie U, S1 en S2 onder dudecoin: voorwaarden (niets gereserveerd of geregistreerd)', async () => {
   const currency = await pub.rpc('getcurrency', [DUDECOIN_ID]);
   const funds = await daemon.rpc('getaddressutxos', [{ addresses: [FUNDS_ADDRESS] }]);
   const fundsSats = funds.reduce((s, u) => s + u.satoshis, 0);
   const names = {};
-  for (const name of ['arcproef1', 'arcproef2']) {
+  for (const name of ['arcspeler', 'arcproef1', 'arcproef2']) {
     const existing = await pub.rpc('getidentity', [`${name}.dudecoin.VRSCTEST@`]).catch((e) => (e.code === -5 ? null : Promise.reject(e)));
     checkRegistrationPreconditions({ currency, existing, fundsSats });
     names[name] = 'vrij';
   }
-  const identity = registrationIdentity(expectedStorageIdentity({ name: 'arcproef1', playerPrimary: 'RDj4ePxriVANbxdyBapJUjf23LkBYsVxa7', playerId: STAND_IN_USER }));
-  return { note: `arcproef1 en arcproef2 vrij; dudecoin fee ${currency.idregistrationfees}, opties ${currency.options}; betaaladres ${fundsSats / COIN}`, names, identityExample: identity };
+  // U met het R-adres van Simons Mobile-wallet (beslissing 14:29); S1 met U als autoriteit.
+  const player = expectedPlayerIdentity({ name: 'arcspeler', primary: 'RPF3kWdJ5LW2B9v4nddcTRiRfv6ZvudmVs' });
+  const storage = expectedStorageIdentity({ name: 'arcproef1', playerPrimary: player.primaryaddresses[0], playerId: player.identityaddress });
+  return {
+    note: `arcspeler (${player.identityaddress}), arcproef1 en arcproef2 vrij; dudecoin fee ${currency.idregistrationfees}, opties ${currency.options}; betaaladres ${fundsSats / COIN}`,
+    names, playerExample: registrationIdentity(player), storageExample: registrationIdentity(storage),
+  };
 });
 
 await step('10. lezer via alleen de publieke node (Zdar als voorbeeld): opslag vinden en lezen', async () => {

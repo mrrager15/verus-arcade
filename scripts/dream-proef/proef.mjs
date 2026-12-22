@@ -9,9 +9,11 @@
  *   node scripts/dream-proef/proef.mjs read-response [<url|base64url|hex|@bestand>] [--expect-user <id>] [--expect-storage <id,id>]
  *       antwoord van Verus Mobile lezen (zonder argument: het nieuwste dat de server bewaarde in
  *       server/data/dream-proef/inbox/); bewaart het kanaal (zs + ivk) alleen in server/data/dream-proef/
- *   node scripts/dream-proef/proef.mjs register-check <naam> --player <id>
- *       vooraf: naam vrij onder dudecoin, betaaladres genoeg; niets uitgezonden
- *   node scripts/dream-proef/proef.mjs register-commit <naam> --player <id>      (ACK REGISTER_VRSCTEST_DREAM_STORAGE)
+ *   node scripts/dream-proef/proef.mjs register-check <naam> (--self <R-adres> | --player <id>)
+ *       vooraf: naam vrij onder dudecoin, betaaladres genoeg; niets uitgezonden.
+ *       --self: de speler U zelf (primair dit R-adres, intrekken en herstellen bij zichzelf);
+ *       --player: een opslag-ID (S1, S2) met de speler als primair adres en autoriteit. Eerst U.
+ *   node scripts/dream-proef/proef.mjs register-commit <naam> (--self <R-adres> | --player <id>)   (ACK REGISTER_VRSCTEST_DREAM_STORAGE)
  *       naamreservering (zendt meteen uit, ±0,0002, van het betaaladres); alleen na Simons "ja" voor die naam
  *   node scripts/dream-proef/proef.mjs register <naam> [--send]                  (--send: ACK REGISTER_VRSCTEST_DREAM_STORAGE)
  *       registratie bouwen (returntx), nakijken; met --send uitzenden
@@ -36,7 +38,7 @@ import { readStoredRequest } from './pairing-request.mjs';
 import { readPairingResponse, responseBytesFromText } from './pairing-response.mjs';
 import { findStorage, readAsOutsiderAndOwner, storageValues } from './reader.mjs';
 import { buildProefRecords, privateValue, proefKeyId, publicValue } from './record.mjs';
-import { checkRegistrationPreconditions, checkSubIdRegistration, expectedStorageIdentity, registrationIdentity } from './registration.mjs';
+import { checkRegistrationPreconditions, checkSubIdRegistration, expectedPlayerIdentity, expectedStorageIdentity, registrationIdentity } from './registration.mjs';
 
 const ACK_WRITE = 'WRITE_VRSCTEST_DREAM_STORAGE';
 const ACK_REGISTER = 'REGISTER_VRSCTEST_DREAM_STORAGE';
@@ -45,7 +47,7 @@ const DEFAULT_RETURN_URL = 'http://192.168.0.240:8100/verus/dream-proef/return';
 const [command, ...rest] = process.argv.slice(2);
 const flag = (name) => rest.includes(`--${name}`);
 const option = (name) => (rest.includes(`--${name}`) ? rest[rest.indexOf(`--${name}`) + 1] : undefined);
-const VALUE_OPTIONS = new Set(['--user', '--return-url', '--ttl', '--png', '--expect-user', '--expect-storage', '--player', '--day']);
+const VALUE_OPTIONS = new Set(['--user', '--return-url', '--ttl', '--png', '--expect-user', '--expect-storage', '--player', '--self', '--day']);
 const positional = rest.find((a, i) => !a.startsWith('--') && !VALUE_OPTIONS.has(rest[i - 1]));
 const dir = dataDir();
 const file = (name) => path.join(dir, name);
@@ -139,22 +141,34 @@ async function main() {
       if (command === 'register-commit') requireAck(ACK_REGISTER);
       const name = positional;
       const player = option('player');
+      const self = option('self');
+      check(Boolean(player) !== Boolean(self), 'USAGE', 'Give --self <R-address> for the player identity, or --player <id> for a storage identity');
       const daemon = localDaemon({ allowBroadcast: command === 'register-commit' });
       const pub = publicNode();
-      const playerId = (await pub.rpc('getidentity', [player])).identity;
-      check(playerId, 'NO_PLAYER', 'The player identity does not exist');
-      const expected = expectedStorageIdentity({ name, playerPrimary: playerId.primaryaddresses[0], playerId: playerId.identityaddress });
-      check(playerId.primaryaddresses.length === 1, 'PLAYER_KEYS', 'The player has more than one primary address: choose one explicitly');
+      let expected;
+      if (self) {
+        expected = expectedPlayerIdentity({ name, primary: self });
+      } else {
+        const playerId = (await pub.rpc('getidentity', [player]).catch((e) => (e.code === -5 ? null : Promise.reject(e))))?.identity;
+        check(playerId, 'NO_PLAYER', 'The player identity does not exist (register the player first)');
+        check(playerId.primaryaddresses.length === 1, 'PLAYER_KEYS', 'The player has more than one primary address: choose one explicitly');
+        expected = expectedStorageIdentity({ name, playerPrimary: playerId.primaryaddresses[0], playerId: playerId.identityaddress });
+      }
       const currency = await pub.rpc('getcurrency', [DUDECOIN_ID]);
       const existing = await pub.rpc('getidentity', [`${name}.dudecoin.VRSCTEST@`]).catch((e) => (e.code === -5 ? null : Promise.reject(e)));
       const funds = await daemon.rpc('getaddressutxos', [{ addresses: [FUNDS_ADDRESS] }]);
       const fundsSats = funds.reduce((s, u) => s + u.satoshis, 0);
       checkRegistrationPreconditions({ currency, existing, fundsSats });
-      if (command === 'register-check') return out({ name: `${name}.dudecoin.VRSCTEST@`, free: true, fundsVrsctest: fundsSats / COIN, identity: registrationIdentity(expected), broadcast: false });
+      const role = self ? 'player' : 'storage';
+      if (command === 'register-check') {
+        return out({ name: `${name}.dudecoin.VRSCTEST@`, role, identityAddress: expected.identityaddress, free: true, fundsVrsctest: fundsSats / COIN, identity: registrationIdentity(expected), broadcast: false });
+      }
       check(!readJsonIfExists(file(`registration-${name}.json`)), 'ALREADY_COMMITTED', 'There is already a commitment for this name');
       const commitment = await daemon.rpc('registernamecommitment', [name, FUNDS_ADDRESS, '', DUDECOIN_ID, FUNDS_ADDRESS]);
-      writePrivateJson(file(`registration-${name}.json`), { name, player: playerId.identityaddress, expected, commitment, committedAt: new Date().toISOString() });
-      return out({ name, commitmentTxid: commitment.txid, broadcast: true, next: `wait for 1 confirmation, then: register ${name}` });
+      writePrivateJson(file(`registration-${name}.json`), { name, role, player: expected.revocationauthority, expected, commitment, committedAt: new Date().toISOString() });
+      // De daemon leidt het i-adres zelf af; het moet gelijk zijn aan wat we verwachten (anders niet registreren).
+      check(commitment?.namereservation?.nameid === expected.identityaddress, 'WRONG_IDENTITY_ADDRESS', `The commitment is for ${commitment?.namereservation?.nameid}, expected ${expected.identityaddress}`);
+      return out({ name, role, identityAddress: expected.identityaddress, commitmentTxid: commitment.txid, broadcast: true, next: `wait for 1 confirmation, then: register ${name}` });
     }
 
     case 'register': {

@@ -24,7 +24,7 @@ npm ci --prefix scripts/dream-proef
 | `pairing-request.mjs` | 3 | koppel-QR: inloggen + machtiging ("requires shared storage") + kanaal, getekend door D |
 | `pairing-response.mjs` | 4 | antwoord van Mobile ontsleutelen en nakijken; opslag-ID's en kanaal |
 | `record.mjs`, `writer.mjs` | 5 | proefrecord; één transactie voor S1 (privé) en S2 (openbaar), met vormcontrole |
-| `registration.mjs` | 6 | S1/S2 als sub-ID onder dudecoin, met vormcontrole (nagekeken op een echte registratie) |
+| `registration.mjs` | 6 | U, S1 en S2 als sub-ID onder dudecoin, met vormcontrole (nagekeken op een echte registratie) |
 | `reader.mjs` | 7 | via alleen de publieke node: opslag vinden, S2 lezen, S1 zonder en met sleutel |
 | `proef.mjs` | | operator-commando's (zie de kop van het bestand) |
 | `dry-run.mjs` | 8 | bouwt en tekent alles met stand-ins, zendt niets uit |
@@ -37,7 +37,8 @@ node scripts/dream-proef/dry-run.mjs                     # droge run, zendt niet
 node scripts/dream-proef/proef.mjs reply-key             # antwoord-adres tonen
 node scripts/dream-proef/proef.mjs pairing-qr --png <bestand> [--user <id>]
 node scripts/dream-proef/proef.mjs read-response [<redirect-URL | @bestand>]   # zonder argument: het nieuwste uit inbox/
-node scripts/dream-proef/proef.mjs register-check <naam> --player <id>
+node scripts/dream-proef/proef.mjs register-check <naam> --self <R-adres>    # de speler U (eerst)
+node scripts/dream-proef/proef.mjs register-check <naam> --player <U>        # S1, S2
 node scripts/dream-proef/proef.mjs write --day <JJJJ-MM-DD>          # bouwen en nakijken, niet uitzenden
 node scripts/dream-proef/proef.mjs read --day <JJJJ-MM-DD> [--user <id>]
 ```
@@ -62,8 +63,8 @@ app-sleutel. Lezen (stap 7) gaat wel via de publieke node.
 | --- | --- |
 | App (A) | `Arcade@` (alleen de naam in het verzoek; krijgt nooit een update van de proef) |
 | Serversleutel (D) | `testspeler-2.VRSCTEST@` (sleutel in de testnet-wallet van de daemon) |
-| Speler (U) | een VerusID in de wallet van de speler (in de proef: een sub-ID onder `dudecoin`) |
-| Opslag-ID's | S1 (privé) en S2 (openbaar), sub-ID's onder `dudecoin` |
+| Speler (U) | een sub-ID onder `dudecoin` (voorstel `arcspeler`): primair het R-adres van de Mobile-wallet, intrekken en herstellen bij zichzelf |
+| Opslag-ID's | S1 (privé) en S2 (openbaar), sub-ID's onder `dudecoin`; primair hetzelfde R-adres als U, intrekken en herstellen bij U |
 
 ## Veiligheid
 

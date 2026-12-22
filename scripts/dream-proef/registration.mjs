@@ -1,10 +1,15 @@
 /**
- * Proef opslag-ID, stap 6: S1 en S2 registreren als sub-ID onder dudecoin.
+ * Proef opslag-ID, stap 6: de speler U en de opslag-ID's S1 en S2 registreren als sub-ID onder
+ * dudecoin. Eerst U, dan S1 en S2 met U als autoriteit.
  *
  * Alleen na Simons uitdrukkelijke "ja" per naam, en alleen betaald van het betaaladres
- * (`RY5Nis…`), nooit met een joker als bron. De vorm die Verus Mobile eist van een opslag-ID
- * (plan.js 551–600): primair = een R-adres van de wallet (dat van de speler U), één
- * handtekening, intrekken en herstellen = U, lege inhoud, saldo 0.
+ * (`RY5Nis…`), nooit met een joker als bron.
+ *   - U (de speler, beslissing 22 dec 14:29): primair = het R-adres van Simons Mobile-wallet, één
+ *     handtekening, intrekken en herstellen = zichzelf, lege inhoud, saldo 0. Zelfde vorm als
+ *     behaveskull.dudecoin (Zdar), het voorbeeld in de tests.
+ *   - S1/S2, de vorm die Verus Mobile eist van een opslag-ID (plan.js 551–600): primair = een
+ *     R-adres van de wallet (dat van U), één handtekening, intrekken en herstellen = U, lege
+ *     inhoud, saldo 0.
  *
  * Verloop (zoals server/provisioning-registrar.mjs, maar met dudecoin als parent en zonder
  * aanbrenger):
@@ -15,29 +20,65 @@
  * blok 1356422; fixtures/dudecoin-subid-registration.json): ID-uitvoer, reservering,
  * een registratiefee-uitvoer van 0 naar dudecoin, wisselgeld naar de betaler; ±0,02 kosten.
  */
+import * as P from 'verus-typescript-primitives';
+
 import { COIN, DUDECOIN_ID, MAX_SUBID_REGISTRATION_COST_SATS, VRSCTEST_SYSTEM_ID, check, sats } from './config.mjs';
 
 const NAME = /^[a-z0-9][a-z0-9-]{1,30}$/;
+const R_ADDRESS_VERSION = 60;
+const I_ADDRESS_VERSION = 102;
 const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
 
-/**
- * Wat er op de chain moet komen.
- * @param {{ name: string, identityAddress?: string, playerPrimary: string, playerId: string }} input
- */
-export function expectedStorageIdentity({ name, identityAddress, playerPrimary, playerId }) {
+/** Geldig base58check-adres met deze versie (R = 60, i = 102)? */
+function isAddress(value, version) {
+  try {
+    const decoded = P.fromBase58Check(String(value ?? ''));
+    return decoded.version === version && decoded.hash.length === 20;
+  } catch {
+    return false;
+  }
+}
+
+/** i-adres van `naam.dudecoin.VRSCTEST@`, zoals de daemon het afleidt (nagekeken op behaveskull). @param {string} name */
+export function subIdAddress(name) {
   check(NAME.test(name ?? ''), 'INVALID_NAME', 'Use a short lowercase name (letters, digits, dash)');
-  check(/^R[1-9A-HJ-NP-Za-km-z]{33}$/.test(playerPrimary ?? ''), 'INVALID_PRIMARY', 'The primary address must be the R-address of the player');
-  check(/^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(playerId ?? ''), 'INVALID_PLAYER', 'The authority must be the i-address of the player');
+  return P.nameAndParentAddrToIAddr(name, DUDECOIN_ID);
+}
+
+/** @param {{ name: string, identityAddress: string, primary: string, authority: string }} input */
+function expectedSubId({ name, identityAddress, primary, authority }) {
+  check(isAddress(primary, R_ADDRESS_VERSION), 'INVALID_PRIMARY', 'The primary address must be a valid R-address of the player');
+  check(isAddress(authority, I_ADDRESS_VERSION), 'INVALID_PLAYER', 'The authority must be the i-address of the player');
+  check(identityAddress === subIdAddress(name), 'WRONG_IDENTITY_ADDRESS', `${name}.dudecoin has i-address ${subIdAddress(name)}, not ${identityAddress}`);
   return {
     name,
     parent: DUDECOIN_ID,
-    ...(identityAddress ? { identityaddress: identityAddress } : {}),
+    identityaddress: identityAddress,
     systemid: VRSCTEST_SYSTEM_ID,
-    primaryaddresses: [playerPrimary],
+    primaryaddresses: [primary],
     minimumsignatures: 1,
-    revocationauthority: playerId,
-    recoveryauthority: playerId,
+    revocationauthority: authority,
+    recoveryauthority: authority,
   };
+}
+
+/**
+ * Wat er op de chain moet komen voor een opslag-ID (S1, S2): U is primair en autoriteit.
+ * @param {{ name: string, identityAddress?: string, playerPrimary: string, playerId: string }} input
+ */
+export function expectedStorageIdentity({ name, identityAddress = subIdAddress(name), playerPrimary, playerId }) {
+  check(playerId !== identityAddress, 'INVALID_PLAYER', 'A storage identity cannot be its own player: use expectedPlayerIdentity');
+  return expectedSubId({ name, identityAddress, primary: playerPrimary, authority: playerId });
+}
+
+/**
+ * Wat er op de chain moet komen voor de speler U zelf: primair = het R-adres van de wallet,
+ * intrekken en herstellen = zichzelf.
+ * @param {{ name: string, primary: string }} input
+ */
+export function expectedPlayerIdentity({ name, primary }) {
+  const identityAddress = subIdAddress(name);
+  return expectedSubId({ name, identityAddress, primary, authority: identityAddress });
 }
 
 /** De identiteit voor `registeridentity`. @param {ReturnType<typeof expectedStorageIdentity>} expected */
@@ -83,11 +124,11 @@ export function checkSubIdRegistration({ decoded, prevouts, expected, fundsAddre
       for (const key of ['name', 'parent', 'systemid', 'minimumsignatures', 'revocationauthority', 'recoveryauthority']) {
         if (id[key] !== expected[key]) fail(`Identity ${key} is ${JSON.stringify(id[key])}, expected ${JSON.stringify(expected[key])}`);
       }
-      if (expected.identityaddress && id.identityaddress !== expected.identityaddress) fail(`Identity address is ${id.identityaddress}`);
+      if (id.identityaddress !== expected.identityaddress) fail(`Identity address is ${id.identityaddress}, expected ${expected.identityaddress}`);
       if (!sameList(id.primaryaddresses, expected.primaryaddresses)) fail(`Primary addresses are ${JSON.stringify(id.primaryaddresses)}`);
       if ((id.flags ?? 0) !== 0) fail(`Identity flags are ${id.flags}`);
-      if (id.privateaddress) fail('The storage identity must not get a private address here');
-      if (Object.keys(id.contentmultimap ?? {}).length || Object.keys(id.contentmap ?? {}).length) fail('The storage identity must start empty');
+      if (id.privateaddress) fail('The new identity must not get a private address here');
+      if (Object.keys(id.contentmultimap ?? {}).length || Object.keys(id.contentmap ?? {}).length) fail('The new identity must start empty');
       if (value !== 0) fail('The identity output must carry no coins');
       identityAddress = id.identityaddress;
     } else if (script.identityreservation) {

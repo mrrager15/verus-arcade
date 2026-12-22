@@ -8,6 +8,7 @@
 		"node": ">=22.13.0"
 	},
 	"dependencies": {
+		"@scure/bip39": "1.6.0",
 		"verus-typescript-primitives": "https://github.com/VerusCoin/verus-typescript-primitives/archive/a89f59a21f4735a9014a7a3a6c64b5d509b0d096.tar.gz",
 		"verusd-rpc-ts-client": "https://github.com/VerusCoin/verusd-rpc-ts-client/archive/9bb548138948b2694fcf329f46bb702c0a2bae15.tar.gz",
 		"verusid-ts-client": "https://github.com/VerusCoin/verusid-ts-client/archive/249b42de8da823318e8b20a4eaf515f9e8e3e68b.tar.gz"

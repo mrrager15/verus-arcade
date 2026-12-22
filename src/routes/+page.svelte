@@ -305,6 +305,7 @@
 				<button class="login" onclick={() => (activeMode = 'daily')}>Open Daily Seed</button>
 				<a class="text-button" href={`/profile/${encodeURIComponent(user.iAddress)}`}>My on-chain profile</a>
 				<a class="text-button" href="/attestations">My attestations</a>
+				<a class="text-button" href="/storage">Save automatically</a>
 				<button class="text-button" onclick={logout}>Log out</button>
 			{:else}
 				<p class="error">{error}</p>

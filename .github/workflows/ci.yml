@@ -35,6 +35,10 @@ jobs:
       - name: Install locked dependencies of the DREAM proef
         run: npm ci --prefix scripts/dream-proef
 
+      # V1 opslag-ID per speler: zelfde eigen SDK-versies, in dream/.
+      - name: Install locked dependencies of dream/
+        run: npm ci --prefix dream
+
       - name: Run tests
         run: npm test
 

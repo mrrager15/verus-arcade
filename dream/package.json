@@ -1,0 +1,22 @@
+{
+	"name": "verus-arcade-dream",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"description": "V1 opslag-ID per speler (DREAM, Verus Mobile v1.1.1-1): koppelen, schrijven en lezen. Eigen SDK-versies, gelijk aan Verus Mobile v1.1.1-1 (zelfde commits, als tarball); de app zelf houdt haar eigen pins.",
+	"engines": {
+		"node": ">=22.13.0"
+	},
+	"dependencies": {
+		"verus-typescript-primitives": "https://github.com/VerusCoin/verus-typescript-primitives/archive/a89f59a21f4735a9014a7a3a6c64b5d509b0d096.tar.gz",
+		"verusd-rpc-ts-client": "https://github.com/VerusCoin/verusd-rpc-ts-client/archive/9bb548138948b2694fcf329f46bb702c0a2bae15.tar.gz",
+		"verusid-ts-client": "https://github.com/VerusCoin/verusid-ts-client/archive/249b42de8da823318e8b20a4eaf515f9e8e3e68b.tar.gz"
+	},
+	"overrides": {
+		"verus-typescript-primitives": "https://github.com/VerusCoin/verus-typescript-primitives/archive/a89f59a21f4735a9014a7a3a6c64b5d509b0d096.tar.gz",
+		"verusd-rpc-ts-client": "https://github.com/VerusCoin/verusd-rpc-ts-client/archive/9bb548138948b2694fcf329f46bb702c0a2bae15.tar.gz",
+		"@bitgo/utxo-lib": "https://github.com/VerusCoin/BitGoJS/archive/344d6ce16d67200963bce97c0b0b9eded35d61c7.tar.gz",
+		"blake2b": "https://github.com/VerusCoin/blake2b/archive/578dc12b7b68a3ce76d1e1add1402b28a5890a6b.tar.gz",
+		"bitcoin-ops": "https://github.com/VerusCoin/bitcoin-ops/archive/a5f8f56e658301bc39881d41740b3a0010530efd.tar.gz"
+	}
+}

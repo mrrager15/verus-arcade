@@ -29,19 +29,29 @@ async function chain() {
     [S1]: { [keyId]: [privateValue(channel.address, records.privateBytes)] },
     [S2]: { [keyId]: [publicValue(records.publicBytes)] },
   };
+  // Actuele stand (getidentity) en de index van getidentitieswithrevocation, die elke ID toont
+  // zoals ze bij de registratie was (live gezien op VRSCTEST, 22 dec): nog zonder de sleutel van D.
+  const MOVED = 'i7udJmFmxtZPk3FBPsBmnmtdrJheYpZJkP';
+  const current = {
+    [U]: identity(U, [U_KEY]),
+    [S1]: { ...identity(S1, [U_KEY, D_KEY]), contentmultimap: content[S1] },
+    [S2]: { ...identity(S2, [D_KEY, U_KEY]), contentmultimap: content[S2] },
+    [OTHER]: identity(OTHER, [U_KEY]), // na "Remove app access": D staat er niet meer op
+    [MOVED]: identity(MOVED, [U_KEY, D_KEY], OTHER), // intrekrecht intussen bij een ander
+  };
   const calls = [];
   const rpc = async (method, params) => {
     calls.push(method);
     if (method === 'getidentity' && params[0] === D) return { identity: { identityaddress: D, primaryaddresses: [D_KEY] } };
     if (method === 'getidentity' && params[0] === 'speler.VRSCTEST@') return { identity: { identityaddress: U } };
-    if (method === 'getidentity' && content[params[0]]) return { identity: { identityaddress: params[0], contentmultimap: content[params[0]] }, txid: 'aa'.repeat(32), blockheight: 1371500 };
+    if (method === 'getidentity' && current[params[0]]) return { identity: current[params[0]], txid: 'aa'.repeat(32), blockheight: 1371500 };
     if (method === 'getidentitieswithrevocation') {
       return [
         identity(U, [U_KEY]), // de speler zelf
-        identity(S1, [U_KEY, D_KEY]),
-        identity(S2, [D_KEY, U_KEY]),
-        identity(OTHER, [U_KEY]), // na "Remove app access": D staat er niet meer op
-        identity('i4hktkkrvYoUfLZpXWQU5hagpnJuFSaNLp', [D_KEY], 'i4hktkkrvYoUfLZpXWQU5hagpnJuFSaNLp'), // ander intrekrecht
+        identity(S1, [U_KEY]), // registratie: D kwam er pas bij het koppelen bij
+        identity(S2, [U_KEY]),
+        identity(OTHER, [U_KEY, D_KEY]),
+        identity(MOVED, [U_KEY, D_KEY]),
       ];
     }
     throw new Error(`unexpected ${method}`);

@@ -24,12 +24,16 @@ export async function findStorage({ rpc, userId, delegateId }) {
   check(typeof userId === 'string', 'NO_USER', 'The player identity does not exist');
   const list = await rpc('getidentitieswithrevocation', [{ identityid: userId }]);
   check(Array.isArray(list), 'UNEXPECTED_RESULT', 'getidentitieswithrevocation did not return a list');
-  const storage = list
-    .map((entry) => entry.identity ?? entry)
-    .filter((id) => id.identityaddress !== userId
-      && id.revocationauthority === userId
-      && delegateKeys.every((key) => (id.primaryaddresses ?? []).includes(key)))
-    .map((id) => ({ id: id.identityaddress, name: id.name, primaryaddresses: id.primaryaddresses }));
+  // De index geeft elke ID zoals ze was toen ze U als intrekautoriteit kreeg (live gezien op
+  // 22 dec: de registratie, nog zonder de sleutel van D). De actuele stand komt van getidentity.
+  const candidates = [...new Set(list.map((entry) => (entry.identity ?? entry).identityaddress))].filter((id) => id !== userId);
+  const storage = [];
+  for (const candidate of candidates) {
+    const current = (await rpc('getidentity', [candidate]))?.identity;
+    if (!current || current.identityaddress !== candidate || current.revocationauthority !== userId) continue;
+    if (!delegateKeys.every((key) => (current.primaryaddresses ?? []).includes(key))) continue;
+    storage.push({ id: current.identityaddress, name: current.name, primaryaddresses: current.primaryaddresses });
+  }
   return { userId, delegateKeys, storage };
 }
 

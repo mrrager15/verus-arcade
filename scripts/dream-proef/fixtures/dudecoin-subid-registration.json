@@ -1,0 +1,133 @@
+{
+ "source": "VRSCTEST, publieke node api.verustest.net, 22 dec 2026: registratie van behaveskull.dudecoin.VRSCTEST@ (Zdar), blok 1356422, met de uitvoer van de reservering 823776b058e2d9a86bcec1671e394b4dfc93ac1659fb500a6e58bfd0fd7c0caf",
+ "decoded": {
+  "txid": "25cb63897fa917480bfb6c7c4a9435a5e87e1f3e1b822e1e3d2ed1a874b291e1",
+  "expiryheight": 1356442,
+  "vin": [
+   {
+    "txid": "823776b058e2d9a86bcec1671e394b4dfc93ac1659fb500a6e58bfd0fd7c0caf",
+    "vout": 0
+   },
+   {
+    "txid": "823776b058e2d9a86bcec1671e394b4dfc93ac1659fb500a6e58bfd0fd7c0caf",
+    "vout": 1
+   }
+  ],
+  "vout": [
+   {
+    "n": 0,
+    "value": 0,
+    "scriptPubKey": {
+     "addresses": [
+      "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a",
+      "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a",
+      "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a"
+     ],
+     "identityprimary": {
+      "contentmap": {},
+      "contentmultimap": {},
+      "flags": 0,
+      "identityaddress": "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a",
+      "minimumsignatures": 1,
+      "name": "behaveskull",
+      "parent": "iFhnaURhtBLFdtGcTwi5GHxpoSpqjKfWmP",
+      "primaryaddresses": [
+       "RTtW1iEGW13WMdzGYQ8tGCTRCTF2AnsFNh"
+      ],
+      "recoveryauthority": "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a",
+      "revocationauthority": "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a",
+      "systemid": "iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq",
+      "timelock": 0,
+      "version": 3
+     },
+     "reqSigs": 1,
+     "spendableoutput": false,
+     "type": "cryptocondition"
+    }
+   },
+   {
+    "n": 1,
+    "value": 0,
+    "scriptPubKey": {
+     "addresses": [
+      "iFhnaURhtBLFdtGcTwi5GHxpoSpqjKfWmP"
+     ],
+     "reqSigs": 1,
+     "reserve_balance": {
+      "dudecoin": 0
+     },
+     "reserveoutput": {
+      "currencyvalues": {
+       "iFhnaURhtBLFdtGcTwi5GHxpoSpqjKfWmP": 0
+      },
+      "version": 1
+     },
+     "spendableoutput": true,
+     "type": "cryptocondition"
+    }
+   },
+   {
+    "n": 2,
+    "value": 0,
+    "scriptPubKey": {
+     "addresses": [
+      "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a"
+     ],
+     "identityreservation": {
+      "name": "behaveskull",
+      "nameid": "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a",
+      "parent": "iFhnaURhtBLFdtGcTwi5GHxpoSpqjKfWmP",
+      "referral": "",
+      "salt": "a9d6fdd3fa895783ed4e4a0cbf2dfd86bf8ec01a9513346452e6067ca3d21f19",
+      "version": 1
+     },
+     "reqSigs": 1,
+     "spendableoutput": false,
+     "type": "cryptocondition"
+    }
+   },
+   {
+    "n": 3,
+    "value": 0.0299,
+    "scriptPubKey": {
+     "addresses": [
+      "RDUTMzMCvh9n9J1PyE8J4QLwK3gnFEvJGJ"
+     ],
+     "reqSigs": 1,
+     "spendableoutput": true,
+     "type": "pubkeyhash"
+    }
+   }
+  ]
+ },
+ "prevouts": [
+  {
+   "txid": "823776b058e2d9a86bcec1671e394b4dfc93ac1659fb500a6e58bfd0fd7c0caf",
+   "vout": 0,
+   "value": 0,
+   "addresses": [
+    "RDUTMzMCvh9n9J1PyE8J4QLwK3gnFEvJGJ"
+   ],
+   "commitment": true
+  },
+  {
+   "txid": "823776b058e2d9a86bcec1671e394b4dfc93ac1659fb500a6e58bfd0fd7c0caf",
+   "vout": 1,
+   "value": 0.0499,
+   "addresses": [
+    "RDUTMzMCvh9n9J1PyE8J4QLwK3gnFEvJGJ"
+   ],
+   "commitment": false
+  }
+ ],
+ "commitmentTxid": "823776b058e2d9a86bcec1671e394b4dfc93ac1659fb500a6e58bfd0fd7c0caf",
+ "fundsAddress": "RDUTMzMCvh9n9J1PyE8J4QLwK3gnFEvJGJ",
+ "expected": {
+  "name": "behaveskull",
+  "identityaddress": "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a",
+  "primaryaddresses": [
+   "RTtW1iEGW13WMdzGYQ8tGCTRCTF2AnsFNh"
+  ],
+  "authority": "iBVPuwnBtcbYgkK8edqSVofPMnDJBGrd9a"
+ }
+}

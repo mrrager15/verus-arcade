@@ -32,6 +32,7 @@ test('migrations are ordered and idempotent', () => {
       { version: 10, filename: '010_game_manifests.sql' },
       { version: 11, filename: '011_action_bundles.sql' },
       { version: 12, filename: '012_provisioning.sql' },
+      { version: 13, filename: '013_storage_v1.sql' },
     ],
   );
   assert.equal(database.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
